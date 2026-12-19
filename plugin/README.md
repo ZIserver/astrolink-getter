@@ -1,6 +1,6 @@
 # AstroLink 获取器（AstroBox API Level 4 插件）
 
-V5 卡片版 UI（透明底），在线读取 Zopus 自建源，下载并安装 Zopus 魔改的模块管理器与 AstroLink。
+V5 卡片版 UI（透明底），在线读取 Canopus 自建源，下载并安装 Canopus 魔改的模块管理器与 AstroLink。
 
 ## 数据源
 

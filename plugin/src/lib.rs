@@ -1,7 +1,7 @@
 //! AstroLink 获取器 — AstroBox API Level 4 插件（Rust 组件）
 //!
 //! V5 UI: 白卡片、透明底。在线读 ZIserver/astrolink-getter/index.json，
-//! 下载 Zopus 魔改的 Zopus 模块管理器 / AstroLink .face 并交给安装队列。
+//! 下载 Canopus 魔改的 Canopus 模块管理器 / AstroLink .face 并交给安装队列。
 
 wit_bindgen::generate!({
     path: "wit",
@@ -22,7 +22,7 @@ const INDEX_URLS: [&str; 2] = [
     "https://ziserver.github.io/astrolink-getter/index.json",
 ];
 const FILE_BASE: &str = "https://raw.githubusercontent.com/ZIserver/astrolink-getter/main/";
-const UA: &str = "Zopus-AstroLink-Getter/0.1.0";
+const UA: &str = "Canopus-AstroLink-Getter/0.1.0";
 
 #[derive(Clone)]
 struct Item {
@@ -274,7 +274,7 @@ fn build_ui(state: &State, element_id: &str) {
         content.child(text_element("在线源没有资源", 11, "#98A69C"));
     }
     content.child(text_element(
-        "源：ZIserver/astrolink-getter/index.json · Zopus 魔改",
+        "源：ZIserver/astrolink-getter/index.json · Canopus 魔改",
         10,
         "#98A69C",
     ));

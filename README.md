@@ -1,6 +1,6 @@
-# Zopus 在线获取源 · backend
+# Canopus 在线获取源 · backend
 
-这个仓库是 **AstroBox 插件 AstroLink Getter 的自建数据源**，只提供 Zopus 自己魔改的模块，不指向官方仓库。
+这个仓库是 **AstroBox 插件 AstroLink Getter 的自建数据源**，只提供 Canopus 自己魔改的模块，不指向官方仓库。
 
 ## 端点
 
@@ -13,8 +13,8 @@
 
 | id | 名称 | 版本 | versionCode | 文件 | 大小 |
 |---|---|---|---:|---|---:|
-| `zopus_manager` | Zopus 模块管理器 | 0.3.15 | 315 | `downloads/Zopus-Installer-xiaomi-band-9-3.1.35.face` | 313,723 B |
-| `zopus_astrolink` | AstroLink（Zopus 魔改） | 0.1.15 | 59 | `downloads/astrolink-0.1.15.face` | 167,420 B |
+| `canopus_manager` | Canopus 模块管理器 | 0.3.15 | 315 | `downloads/Canopus-Installer-xiaomi-band-9-3.1.35.face` | 313,723 B |
+| `canopus_astrolink` | AstroLink（Canopus 魔改） | 0.1.15 | 59 | `downloads/astrolink-0.1.15.face` | 167,420 B |
 
 目标：`xiaomi-band-9-3.1.35`。两个包都是 `.face` 表盘式安装包。
 
