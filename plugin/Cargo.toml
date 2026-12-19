@@ -1,0 +1,18 @@
+[package]
+name = "astrolink-getter"
+version = "0.1.0"
+edition = "2024"
+
+[lib]
+crate-type = ["cdylib"]
+
+[dependencies]
+wit-bindgen = { version = "0.57.1", features = ["async", "async-spawn"] }
+waki = "0.5.1"
+serde_json = "1"
+
+[profile.release]
+opt-level = "s"
+lto = true
+strip = true
+panic = "abort"

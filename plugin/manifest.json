@@ -1,0 +1,13 @@
+{
+  "name": "AstroLink 获取器",
+  "icon": "icon.png",
+  "version": "0.1.0",
+  "description": "在线获取 Zopus 魔改的模块管理器与 AstroLink 模块。",
+  "author": "Zopus",
+  "website": "https://github.com/ZIserver/astrolink-getter",
+  "entry": "plugin.wasm",
+  "wasi_version": 3,
+  "api_level": 4,
+  "permissions": ["device", "queue"],
+  "additional_files": []
+}

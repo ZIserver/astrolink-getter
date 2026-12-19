@@ -1,0 +1,1034 @@
+// AstroBox 插件 API Level 4 的宿主接口。
+//
+// 与 `astrobox:psys-host`（Level 2/3）相比有三点**刻意的**不同，不是随手改的：
+//
+//  1. 所有会等待的接口一律是 `async func`，而不再是 `func() -> future<T>`。
+//     组件模型把 `async` 记在**函数类型**上，宿主运行时据此决定一个 guest task
+//     是否允许阻塞（wasmtime: `may_block = ty.async_ || 已返回`）。声明成普通
+//     `func` 的导出/导入里一旦 await 宿主调用就会 trap（CannotBlockSyncTask）。
+//     用 `async func` 之后，即使某些语言的工具链只会做同步 lift/lower（例如
+//     JavaScript 的 ComponentizeJS），也依然被允许阻塞等待宿主返回——这是
+//     JS / Python 能被官方支持的前提。
+//
+//  2. 不再出现 `future<T>`。`future<T>` 在 Rust 之外的 guest 绑定里基本不可用，
+//     去掉之后 JS / Python 拿到的就是普通的异步函数。
+//
+//  3. 失败一律是 `result<_, string>` 而不是裸 `result`，插件能拿到错误原因。
+//
+// 纯粹的本地操作（构建 UI 节点、注册回调、投递事件）保持同步 `func`，因为它们
+// 不会等待，声明成 async 只会徒增 guest 侧开销。
+
+package astrobox:psys-host-v4;
+
+interface os {
+    // 持久的宿主安装标识；不是硬件序列号，清除应用数据后会改变。
+    device-id: async func() -> result<string, string>;
+    arch: async func() -> string;
+    hostname: async func() -> string;
+    locale: async func() -> string;
+    platform: async func() -> string;
+    version: async func() -> string;
+    astrobox-language: async func() -> string;
+    appearance: async func() -> string;
+    timezone-offset-minutes: async func() -> s32;
+}
+
+interface transport {
+    enum protocol {
+        XIAOMI-VELA-V5-PROTOBUF,
+    }
+
+    send: async func(device-addr: string, data: list<u8>) -> result<_, string>;
+    request: async func(device-addr: string, data: list<u8>) -> result<list<u8>, string>;
+
+    // 纯编解码，不涉及等待。
+    to-json: func(protocol: protocol, data: list<u8>) -> string;
+    from-json: func(protocol: protocol, data: string) -> result<list<u8>, string>;
+}
+
+interface clipboard {
+    read-text: async func() -> result<string, string>;
+    write-text: async func(text: string) -> result<_, string>;
+}
+
+interface dialog {
+    enum dialog-type {
+        ALERT,
+        INPUT
+    }
+
+    enum dialog-style {
+        WEBSITE,
+        SYSTEM
+    }
+
+    record dialog-button {
+        id: string,
+        primary: bool,
+        content: string
+    }
+
+    record dialog-info {
+        title: string,
+        content: string,
+        buttons: list<dialog-button>
+    }
+
+    record dialog-result {
+        clicked-btn-id: string,
+        input-result: string
+    }
+
+    record pick-config {
+        read: bool,
+        copy-to: option<string>,
+    }
+
+    record filter-config {
+        multiple: bool,
+        extensions: list<string>,
+        default-directory: string,
+        default-file-name: string,
+    }
+
+    record pick-result {
+        name: string,
+        data: list<u8>,
+    }
+
+    record save-session {
+        session-id: u64,
+        name: string,
+    }
+
+    show-dialog: async func(dialog-type: dialog-type, style: dialog-style, info: dialog-info) -> dialog-result;
+
+    pick-file: async func(config: pick-config, filter: filter-config) -> result<pick-result, string>;
+
+    save-file-start: async func(filter: filter-config) -> result<save-session, string>;
+    save-file-write-chunk: async func(session-id: u64, data: list<u8>) -> result<_, string>;
+    save-file-finish: async func(session-id: u64) -> result<_, string>;
+    save-file-abort: async func(session-id: u64);
+
+    open-url: func(url: string);
+}
+
+interface ui {
+    enum element-type {
+        BUTTON,
+        INPUT,
+        SELECT,
+        OPTION,
+        IMAGE,
+        VIDEO,
+        AUDIO,
+        SVG,
+        DIV,
+        SPAN,
+        P,
+        TEXTAREA,
+        SWITCH,
+        SLIDER,
+        PROGRESS,
+        GRID,
+        SCROLL-AREA,
+        CODE,
+        CARD,
+        TABS-ROOT,
+        TABS-LIST,
+        TABS-TRIGGER,
+        TABS-CONTENT,
+        CONTEXT-MENU-ROOT,
+        CONTEXT-MENU-TRIGGER,
+        CONTEXT-MENU-CONTENT,
+        CONTEXT-MENU-ITEM,
+        CONTEXT-MENU-SEPARATOR,
+        DIALOG-ROOT,
+        DIALOG-TRIGGER,
+        DIALOG-CONTENT,
+        DIALOG-TITLE,
+        DIALOG-DESCRIPTION,
+        DIALOG-CLOSE,
+        DROPDOWN-MENU-ROOT,
+        DROPDOWN-MENU-TRIGGER,
+        DROPDOWN-MENU-CONTENT,
+        DROPDOWN-MENU-ITEM,
+        DROPDOWN-MENU-SEPARATOR,
+        TOOLTIP,
+        CHECKBOX,
+        SEPARATOR,
+        BADGE,
+    }
+
+    enum flex-direction {
+        ROW,
+        COLUMN,
+        ROW-REVERSE,
+        COLUMN-REVERSE,
+    }
+
+    // 构建 UI 树的过程全是本地操作，保持同步。
+    resource element{
+        constructor(element-type:element-type,content:option<string>);
+        content:func(content:option<string>) -> element;
+        prop:func(name:string,value:string) -> element;
+
+        flex:func() -> element;
+        flex-direction:func(direction:flex-direction) -> element;
+
+        margin:func(margin:u32) -> element;
+        margin-top:func(margin:u32) -> element;
+        margin-bottom:func(margin:u32) -> element;
+        margin-left:func(margin:u32) -> element;
+        margin-right:func(margin:u32) -> element;
+
+        padding:func(padding:u32) -> element;
+        padding-top:func(padding:u32) -> element;
+        padding-bottom:func(padding:u32) -> element;
+        padding-left:func(padding:u32) -> element;
+        padding-right:func(padding:u32) -> element;
+
+        align-center:func() -> element;
+        align-end:func() -> element;
+        align-start:func() -> element;
+
+        justify-center:func() -> element;
+        justify-start:func() -> element;
+        justify-end:func() -> element;
+
+        bg:func(color:string) -> element;
+        text-color:func(color:string) -> element;
+
+        size:func(size:u32) -> element;
+        width:func(width:u32) -> element;
+        width-full:func() -> element;
+        width-half:func() -> element;
+        height:func(height:u32) -> element;
+        height-full:func() -> element;
+        height-half:func() -> element;
+        radius:func(radius:u32) -> element;
+        border:func(width:u32,color:string) -> element;
+
+        relative:func() -> element;
+        absolute:func() -> element;
+
+        top:func(position:u32) -> element;
+        bottom:func(position:u32) -> element;
+        left:func(position:u32) -> element;
+        right:func(position:u32) -> element;
+
+        opacity:func(opacity:f32) -> element;
+        transition:func(transition:string) -> element;
+        transform:func(value:string) -> element;
+        transform-origin:func(value:string) -> element;
+        animation:func(value:string) -> element;
+        animation-name:func(name:string) -> element;
+        animation-duration-ms:func(ms:u32) -> element;
+        animation-delay-ms:func(ms:u32) -> element;
+        animation-easing:func(easing:string) -> element;
+        animation-iteration-count:func(count:string) -> element;
+        animation-direction:func(direction:string) -> element;
+        animation-fill-mode:func(fill-mode:string) -> element;
+        animation-play-state:func(play-state:string) -> element;
+        animation-preset:func(name:string) -> element;
+        will-change:func(value:string) -> element;
+        filter:func(value:string) -> element;
+        backdrop-filter:func(value:string) -> element;
+        perspective:func(value:string) -> element;
+        backface-visibility:func(value:string) -> element;
+        without-default-styles:func() -> element;
+        autofocus:func() -> element;
+        tab-index:func(index:s32) -> element;
+
+        z-index:func(z:s32) -> element;
+        disabled:func() -> element;
+
+        child:func(child:element) -> element;
+
+        on:func(event:event,id:string) -> element;
+
+        grid-template-columns:func(columns:string) -> element;
+        gap:func(spacing:u32) -> element;
+
+        max-width:func(width:u32) -> element;
+        max-height:func(height:u32) -> element;
+        min-width:func(width:u32) -> element;
+        min-height:func(height:u32) -> element;
+        scroll-top:func(position:u32) -> element;
+        scroll-left:func(position:u32) -> element;
+        scroll-to:func(top:u32, left:u32) -> element;
+        scroll-behavior:func(behavior:string) -> element;
+
+        flex-grow:func(value:f32) -> element;
+        flex-shrink:func(value:f32) -> element;
+    }
+
+    enum event {
+        CLICK,
+        HOVER,
+        CHANGE,
+        INPUT,
+        FOCUS,
+        BLUR,
+        MOUSE-ENTER,
+        MOUSE-LEAVE,
+        POINTER-DOWN,
+        POINTER-UP,
+        POINTER-MOVE,
+        KEY-DOWN,
+        KEY-UP,
+        LONG-PRESS,
+    }
+
+    // 插件UI实际可渲染区域的尺寸（CSS像素，已向下取整）。
+    record render-size {
+        width: u32,
+        height: u32,
+    }
+
+    render:func(id:string,el:element);
+    render-to-text-card:func(id:string,text:string);
+
+    // 获取当前插件UI渲染容器的尺寸，供插件做自适应布局。
+    // 若渲染区域尚未挂载或不可知，width/height 返回 0。
+    get-render-size: async func() -> render-size;
+}
+
+interface device {
+    record device-info {
+        name: string,
+        addr: string
+    }
+
+    get-device-list: async func() -> list<device-info>;
+    get-connected-device-list: async func() -> list<device-info>;
+    disconnect-device: async func(addr: string) -> result<_, string>;
+}
+
+interface register {
+    record transport-recv-filer {
+        xiaomi-vela-v5-channel-id: u32,
+        xiaomi-vela-v5-protobuf-typeid: u32,
+    }
+
+    enum provider-type {
+        URL,
+        CUSTOM
+    }
+
+    enum card-type {
+        ELEMENT,
+        TEXT
+    }
+
+    register-transport-recv: async func(addr: string, filter: transport-recv-filer) -> result<_, string>;
+    register-interconnect-recv: async func(addr: string, pkg-name: string) -> result<_, string>;
+    register-deeplink-action: async func() -> result<_, string>;
+    register-provider: async func(name: string, provider-type: provider-type) -> result<_, string>;
+    register-card: async func(card-type: card-type, id: string, name: string) -> result<_, string>;
+}
+
+interface event {
+    send-event: func(event-name: string, payload: string);
+}
+
+interface provider-callback {
+    resolve-provider-action: func(request-id: string, response: string) -> bool;
+    report-provider-action-progress: func(request-id: string, progress: f32, status: string) -> bool;
+}
+
+interface queue {
+    enum resource-type {
+        quickapp,
+        watchface,
+        firmware
+    }
+
+    add-resource-to-queue: func(res-type: resource-type, file-path: string);
+
+    // 安装包的来源。两种都会被宿主接管，入队后不要再读写它：
+    //  * file  —— 插件目录内的相对路径（不能越出插件目录）。宿主把文件**移走**，不再复制一份，
+    //             所以几百 MB 的包也不占插件内存；任务结束后由宿主删除。
+    //             入队失败（返回错误）时文件会放回原处，原处已有新文件则丢弃。
+    //  * bytes —— 直接给内容。宿主写进自己的暂存目录，任务结束后删除。受插件内存上限约束，
+    //             大包请用 file。
+    variant install-source {
+        file(string),
+        bytes(list<u8>),
+    }
+
+    record install-task {
+        // 队列里显示的名字
+        name: string,
+        // 队列里显示的副标题；留空则按资源类型给一个默认说明
+        description: option<string>,
+        // 队列里显示的图标：https URL 或 data URL
+        icon: option<string>,
+        // 目标设备（已连接设备的地址，见 `device.get-connected-device-list`）
+        device-addr: string,
+        res-type: resource-type,
+        source: install-source,
+        // 仅表盘：改写表盘 ID
+        watchface-id: option<string>,
+    }
+
+    // 往安装队列里加一个安装任务，返回任务 id。成功只表示已入队，不表示已装上；
+    // 任务状态变化会以插件消息的形式送回，事件名 `queue.task`（见 `on-event` 的
+    // `plugin-message`），payload 是 JSON：
+    //   {"taskId","status","progress","errorCode","errorDetail"}
+    // status 取值 pending / running / waiting_device / succeeded / failed / canceled。
+    // 是否自动开始跟随用户的「自动安装本地资源」设置。
+    enqueue-install: async func(task: install-task) -> result<string, string>;
+
+    // 取消当前插件自己入队、还没开始安装的任务（排队、等设备、等重试中的），
+    // 之后会收到一条 status 为 canceled 的 `queue.task`。
+    // 已经开始安装的任务取消不了，已结束的任务也不能再取消，二者都返回错误；
+    // 任务不存在或不是本插件创建的返回 `no such task`。
+    cancel-task: async func(task-id: string) -> result<_, string>;
+}
+
+// MASS：小米设备上的大块数据通道。
+//
+// 这里发的是**原始载荷**，宿主不会替你解包或改写：表盘要给设备直接认的 `.bin`
+// （`.mwz` 之类的压缩包请先自己解开），快应用给 `.rpk`，固件给 OTA 文件。
+// 想要宿主帮忙处理压缩包、校验、断线重试，请改用 `queue.enqueue-install`。
+// 同一台设备同一时间只能有一个安装在进行，撞上正在进行的安装会直接返回错误。
+interface mass {
+    enum data-type {
+        watchface,
+        quickapp,
+        firmware,
+        notification-icon,
+    }
+
+    record send-options {
+        // 仅表盘：改写表盘 ID
+        watchface-id: option<string>,
+        // quickapp / notification-icon 用：应用包名；快应用不填则用占位包名
+        package-name: option<string>,
+        // 想收传输进度就填一个事件名。传输期间宿主以插件消息送回，payload 是 JSON：
+        //   {"progress": 0.0 ~ 1.0}
+        // 不会比每 250ms 更频繁，成功结束时一定有一条 progress=1.0（失败时没有，看返回值）。
+        progress-event: option<string>,
+    }
+
+    // 把 data 作为 MASS 载荷发给设备，并等设备确认安装结果。
+    send: async func(device-addr: string, data-type: data-type, data: list<u8>, options: send-options) -> result<_, string>;
+}
+
+interface timer {
+    // 定时器的建立与取消都是本地操作，立刻返回；到期通过 on-event 的 timer 事件送达。
+    set-timeout: func(delay-ms: u64, payload: string) -> u64;
+    set-interval: func(interval-ms: u64, payload: string) -> u64;
+    clear-timer: func(timer-id: u64);
+}
+
+interface interconnect {
+    send-qaic-message: async func(device-addr: string, pkg-name: string, data: string) -> result<_, string>;
+}
+
+interface thirdpartyapp {
+    record app-info {
+        package-name: string,
+        fingerprint: list<u32>,
+        version-code: u32,
+        can-remove: bool,
+        app-name: string
+    }
+
+    launch-qa: async func(addr: string, app-info: app-info, page-name: string) -> result<_, string>;
+    get-thirdparty-app-list: async func(addr: string) -> result<list<app-info>, string>;
+}
+
+interface watchface {
+    record watchface-info {
+        id: string,
+        name: string,
+        is-current: bool,
+    }
+
+    get-watchface-list: async func(addr: string) -> result<list<watchface-info>, string>;
+    set-current-watchface: async func(addr: string, watchface-id: string) -> result<_, string>;
+}
+
+interface i18n {
+    load-json: async func(content: string) -> result<_, string>;
+}
+
+// 插件内建 HTTP 服务器。
+//
+// 典型用途是在本机起一个回环端口接 OAuth 回调，或给外部工具暴露一个小接口。
+// 插件要处理请求，需实现 `astrobox:psys-plugin-v4/http` 并把世界换成
+// `psys-world-v4-http`；没实现就调用 `start` 会直接报错。
+//
+// 请求/响应类型定义在宿主包里，插件侧的 handler 接口 `use` 这里的定义，
+// 保证两边是同一套类型。
+interface http-server {
+    record header {
+        name: string,
+        value: string,
+    }
+
+    record request {
+        // GET / POST / ... 已大写
+        method: string,
+        // 不含查询串的路径，例如 /callback
+        path: string,
+        // 查询串，不含前导 `?`；没有则为空串
+        query: string,
+        headers: list<header>,
+        body: list<u8>,
+    }
+
+    record response {
+        status: u16,
+        headers: list<header>,
+        body: list<u8>,
+    }
+
+    record server-options {
+        // 0 表示让系统分配一个空闲端口，实际端口看返回的 server-info
+        port: u16,
+        // 默认只绑 127.0.0.1。绑到所有网卡会让局域网内其他设备可访问，
+        // 需要额外的 `http-server.lan` 权限。
+        bind-all-interfaces: bool,
+    }
+
+    record server-info {
+        id: u32,
+        host: string,
+        port: u16,
+        // 可直接使用的基地址，例如 http://127.0.0.1:53124
+        url: string,
+    }
+
+    start: async func(options: server-options) -> result<server-info, string>;
+    stop: async func(id: u32) -> result<_, string>;
+    list-servers: func() -> list<server-info>;
+}
+
+// WebSocket 客户端：连到外部的 `ws://` / `wss://` 服务器。
+//
+// 连接由宿主建立并持有（`wss://` 用宿主内置的根证书校验），插件拿到的是一个连接 id。
+// 和发 HTTP 请求一样不需要额外权限。插件停止或热重载时，宿主会关掉它的全部连接。
+//
+// 收消息有两种方式，在 `connect` 时二选一：
+//
+//  * 推送：`connect-options.event-name` 填一个事件名。每收到一条，宿主以插件消息送进
+//    `on-event`（event-type 为 `plugin-message`），外层 payload 是
+//      {"eventName": "<事件名>", "payload": "<JSON 字符串>", "host": true}
+//    里层 payload 是下面三种之一（binary 的 data 是 base64）：
+//      {"id": 1, "type": "text",   "data": "..."}
+//      {"id": 1, "type": "binary", "data": "AAEC..."}
+//      {"id": 1, "type": "closed", "code": 1000, "reason": "...", "error": null}
+//    同一个连接上一条处理完（`on-event` 返回）才送下一条，所以顺序有保证；处理得慢，宿主就
+//    先不读，数据压在网络那头。宿主发的插件消息都带 `"host": true`，别的插件用 `event.send-event`
+//    广播的消息不会有，靠它就能分辨。JavaScript 插件请用这种方式。
+//
+//  * 拉取：`event-name` 留空，用 `receive` 一条条取，适合「发一条、等回复」的写法。
+//    宿主最多替你攒 16 MiB 没取走的消息，攒满就先不读。在 JavaScript 里等 `receive`
+//    会让整个插件停在那里，别这么用。
+//
+// 连接被对方关闭或异常断开时，插件会收到一次 closed（推送是 type=closed 的消息，拉取是
+// `receive` 返回 `closed`），之后这个 id 作废。插件自己调用 `close` 的连接不会再收到 closed。
+interface websocket {
+    record header {
+        name: string,
+        value: string,
+    }
+
+    record connect-options {
+        url: string,
+        // 额外的握手请求头，例如 Authorization、Origin、User-Agent。
+        // 握手本身要用的几个头（Host、Upgrade、Connection、Sec-WebSocket-*）不能改。
+        headers: list<header>,
+        // 想用的子协议（Sec-WebSocket-Protocol），按优先级排；不用就留空
+        protocols: list<string>,
+        // 填了就按推送方式收消息（见上），留空用 `receive` 拉取
+        event-name: option<string>,
+        // 建立连接（含 TLS 与握手）的超时，默认 15 秒，最多 120 秒
+        timeout-ms: option<u32>,
+        // 每隔多久发一次 ping 保活，最少 5 秒；连续两次收不到任何回应就当连接已断。
+        // 不填则不主动 ping（对方发来的 ping 宿主总会自动回 pong）。
+        ping-interval-ms: option<u32>,
+    }
+
+    record connection-info {
+        id: u32,
+        // 服务器选中的子协议，没选为 none
+        protocol: option<string>,
+        // 握手响应头（例如服务器下发的 Set-Cookie）
+        headers: list<header>,
+    }
+
+    variant message {
+        text(string),
+        binary(list<u8>),
+    }
+
+    record close-info {
+        // 对方给的关闭码；对方没给时是 1005，异常断开时是 1006
+        code: u16,
+        reason: string,
+        // 异常断开的原因（网络中断、协议错误、消息超过上限、保活超时……）；正常关闭为 none
+        error: option<string>,
+    }
+
+    variant incoming {
+        text(string),
+        binary(list<u8>),
+        closed(close-info),
+    }
+
+    // 连接服务器，握手成功后返回。握手被拒（例如服务器回 401）时错误里带状态码。
+    // 每个插件最多同时开 16 个连接。
+    connect: async func(options: connect-options) -> result<connection-info, string>;
+
+    // 发一条消息，写进网络后返回。单条最多 16 MiB；30 秒还没写出去按失败处理。
+    send: async func(id: u32, message: message) -> result<_, string>;
+
+    // 拉取方式下取下一条。timeout-ms 内没有新消息返回 `none`，省略表示一直等。
+    // 推送方式的连接不能用它。
+    receive: async func(id: u32, timeout-ms: option<u64>) -> result<option<incoming>, string>;
+
+    // 关闭连接。code 默认 1000（正常关闭），只能用 1000–1003、1007–1013 或 3000–4999；
+    // reason 最多 123 字节。调用后这个 id 立即作废，关闭握手由宿主在后台做完。
+    // 已经被对方关掉、还没取走 closed 的连接也可以 close，用来丢掉它。
+    close: async func(id: u32, code: option<u16>, reason: option<string>) -> result<_, string>;
+}
+
+// 应用内浏览器。
+//
+// 主用途是复刻第三方应用的登录流程：用它打开对方的 OAuth 授权页，并把回调地址
+// （通常是一个自定义 scheme，如 `xxxapp://oauth`）登记成拦截前缀。一旦页面要跳到
+// 该地址，宿主会**取消这次导航**并把完整 URL（带 code/state）交还插件，
+// 而不是让系统去唤起那个 App。
+interface browser {
+    record open-options {
+        url: string,
+        // 窗口/导航栏标题，留空则用页面标题
+        title: option<string>,
+        // 覆盖 UA，常用于让站点走移动版页面
+        user-agent: option<string>,
+        // 命中任一前缀即拦截。前缀按字符串前缀匹配，自定义 scheme 直接写
+        // `xxxapp://` 即可。
+        intercept-prefixes: list<string>,
+        // 命中后是否自动关闭浏览器
+        close-on-intercept: bool,
+        // 尽量使用独立/无痕的数据区，避免与用户正常浏览数据混在一起。
+        // 各平台能力不同，属尽力而为。
+        ephemeral: bool,
+        // 仅桌面端有效
+        width: option<u32>,
+        height: option<u32>,
+    }
+
+    record cookie {
+        name: string,
+        value: string,
+        domain: string,
+        path: string,
+    }
+
+    enum event-kind {
+        // 发生了一次导航（未被拦截）
+        NAVIGATED,
+        // 命中拦截前缀，导航已被取消
+        INTERCEPTED,
+        // 页面加载完成
+        LOAD-FINISHED,
+        // 浏览器被关闭（用户关闭或插件调用 close）
+        CLOSED,
+    }
+
+    record browser-event {
+        id: u32,
+        kind: event-kind,
+        url: string,
+    }
+
+    open: async func(options: open-options) -> result<u32, string>;
+
+    // 阻塞直到命中拦截前缀，返回被拦截的完整 URL。
+    // 浏览器先被关闭则返回错误；timeout-ms 省略表示一直等。
+    // 这是劫持 OAuth 回调最直接的用法。
+    wait-for-intercept: async func(id: u32, timeout-ms: option<u64>) -> result<string, string>;
+
+    navigate: async func(id: u32, url: string) -> result<_, string>;
+    current-url: async func(id: u32) -> result<string, string>;
+
+    // 在页面里执行 JS，返回 JSON 序列化后的结果。
+    eval: async func(id: u32, script: string) -> result<string, string>;
+
+    get-cookies: async func(id: u32, url: string) -> result<list<cookie>, string>;
+
+    close: async func(id: u32) -> result<_, string>;
+}
+
+interface notification {
+    record text {
+        chars: string,
+        color: option<list<u8>>,
+    }
+
+    record progress {
+        section-count: u32,
+        progress: u32,
+        color: option<list<u8>>,
+    }
+
+    record info {
+        title: text,
+        sub-title: option<text>,
+        content: option<text>,
+        sub-content: option<text>,
+        special-title: option<text>,
+        special-title-bg: option<list<u8>>,
+    }
+
+    record focus {
+        style: u32,
+        title: text,
+        content: text,
+        desc: text,
+        progress: option<progress>,
+        updatable: bool,
+        sequence: u32,
+    }
+
+    record focus-v2 {
+        scene: u32,
+        ticker: string,
+        basic-info: info,
+        hint-info: option<info>,
+        progress: option<progress>,
+        updatable: bool,
+        sequence: u32,
+    }
+
+    variant live-activity {
+        focus(focus),
+        focus-v2(focus-v2),
+    }
+
+    record message {
+        id: u32,
+        app-name: string,
+        title: string,
+        sub-title: string,
+        body: string,
+        timestamp-ms: option<u64>,
+        live-activity: option<live-activity>,
+    }
+
+    // 相同插件内 id 相同即更新；成功只表示传输入队，不保证设备显示。
+    send: async func(addr: string, message: message) -> result<_, string>;
+    remove: async func(addr: string, id: u32) -> result<_, string>;
+}
+
+interface account {
+    enum binding-status {
+        linked,
+        unlinked,
+        unavailable,
+    }
+
+    record binding {
+        provider: string,
+        status: binding-status,
+        id: option<string>,
+        username: option<string>,
+        display-name: option<string>,
+        avatar: option<string>,
+    }
+
+    record profile {
+        id: string,
+        name: string,
+        username: option<string>,
+        avatar: option<string>,
+        source: string,
+        bindings: list<binding>,
+    }
+
+    // 本地未登录时为 none；绑定查询失败时对应 status 为 unavailable。
+    get-current: async func() -> result<option<profile>, string>;
+}
+
+// CanopusConnect：与手环上的 Canopus 模块按模块名互发文本/二进制消息。
+//
+// 走 Canopus 的 L2 通道（0x43），和管理器的 RPC 共用一条流但互不干扰。一条消息就是
+// 一帧，data 最多 480 字节（按字节算，文本是 UTF-8）。需要手环上的 Supervisor 支持
+// CanopusConnect，旧版会报错。两个方向各要一个权限：
+//   * `canopusconnect.send`   —— 向模块发消息；
+//   * `canopusconnect.listen` —— 监听模块发来的消息。
+// 监听到的消息通过插件导出的 `astrobox:psys-plugin-v4/canopusconnect`（世界
+// `psys-world-v4-canopusconnect`）送达；没实现它的插件调用 `listen` 会报错。
+interface canopusconnect {
+    variant payload {
+        text(string),
+        binary(list<u8>),
+    }
+
+    // 把消息交给设备上 id 为 module 的模块。设备把消息交给该模块的监听回调后才返回；
+    // 模块不存在、没在监听、或设备不支持 CanopusConnect 都会返回原因。
+    send: async func(device-addr: string, module: string, payload: payload) -> result<_, string>;
+
+    // 开始监听 module 发来的消息。监听归当前插件所有：重复调用无副作用，插件停止时自动取消，
+    // 设备重连后宿主会补发。其他插件对同一模块的监听互不影响。
+    listen: async func(device-addr: string, module: string) -> result<_, string>;
+    unlisten: async func(device-addr: string, module: string) -> result<_, string>;
+}
+
+// 原始 TCP / UDP 套接字接口（含 TLS-over-TCP 与 STARTTLS）。
+//
+// 所有套接字与监听器均由宿主创建并持有，插件仅拿到句柄 id（跨 TCP 连接 / TCP 监听 / UDP 共享
+// 同一单调递增 id 空间，互不冲突）。插件停止或热重载时，宿主会立刻释放该插件名下的全部套接字
+// 与端口。
+//
+// 权限与安全模型（均需在 manifest.json 的 permissions 中声明并经用户授权）：
+//   * `socket.tcp`        —— 向公网发起 TCP / TLS 出站连接与域名解析；
+//   * `socket.tcp.listen` —— 启动 TCP 服务端监听（默认仅绑定本机回环 127.0.0.1 / ::1）；
+//   * `socket.udp`        —— 创建 UDP 套接字并与公网主机收发数据报；
+//   * `socket.lan`        —— 高风险权限：访问本机回环 / 局域网 / 私网 / 链路本地地址、
+//                            监听所有网卡（0.0.0.0 / ::）、UDP 广播与组播。
+//
+// 宿主强制执行以下安全约束（无法绕过）：
+//   * 域名只解析一次并校验全部 IP 后再直连已校验的 IP，防止 DNS Rebinding；
+//   * 自动规范化 IPv4-mapped IPv6（::ffff:x.x.x.x）、NAT64、6to4、Teredo 等过渡地址；
+//   * 始终禁止连向未指定地址（0.0.0.0/8、::）、保留地址或 0 号端口；
+//   * 监听与绑定禁止 1..=1023 特权端口（0 表示系统分配空闲端口）；
+//   * TLS 始终开启证书校验（支持通过 ca-certs-pem 固定私有根 CA，不提供关闭校验开关）；
+//   * 每个插件限制上限：最多 32 条 TCP 连接、8 个 TCP 监听器、16 个 UDP 套接字；
+//   * 单次 TCP 读/写上限 4 MiB，单条 UDP 数据报上限 65507 字节。
+//
+// 接收方式同样支持推送与拉取（与 `websocket` 一致）：
+//   * 推送：指定 `event-name` 后，宿主以带 `"host": true` 的插件消息送进 `on-event`
+//     （event-type 为 `plugin-message`），内层 payload 为 JSON（二进制 data 为 base64）：
+//       TCP 数据：      {"id": 1, "type": "tcp-data", "data": "AAEC..."}
+//       TCP 关闭：      {"id": 1, "type": "tcp-closed", "eof": true, "error": null}
+//       TCP 接入新连接：{"id": 2, "type": "tcp-accepted", "connection": { ... }}
+//       TCP 监听关闭：  {"id": 2, "type": "tcp-listener-closed", "error": null}
+//       UDP 数据报：    {"id": 3, "type": "udp-datagram", "data": "AAEC...", "from": {"ip": "...", "port": 1234}}
+//       UDP 关闭：      {"id": 3, "type": "udp-closed", "error": "..."}
+//     同一句柄上一条事件处理完（`on-event` 返回）才会继续读下一条，提供严格保序与背压。
+//     插件自己调用 close 关闭的句柄不会再收到 *-closed 事件。JavaScript 插件请优先用推送方式。
+//   * 拉取：`event-name` 留空，调用 tcp-read* / tcp-accept / udp-recv* 按需读取，无后台缓冲任务。
+interface socket {
+    record socket-addr {
+        ip: string,
+        port: u16,
+    }
+
+    enum ip-version {
+        any,
+        v4,
+        v6,
+    }
+
+    enum shutdown-mode {
+        read,
+        write,
+        both,
+    }
+
+    record tls-options {
+        // 覆盖 TLS SNI 与证书校验主机名；tcp-connect 留空时默认使用 host，
+        // tcp-upgrade-tls 留空时默认沿用连接时的 host（服务端接入的连接则必填）。
+        server-name: option<string>,
+        // ALPN 协议列表（按优先级排列），例如 ["mqtt", "http/1.1"]；最多 16 项。
+        alpn-protocols: list<string>,
+        // 可选自定义根证书（PEM 格式，每项可含一个或多个 CERTIFICATE 块）。
+        // 留空时使用宿主内置公共根证书（webpki-roots）；非空时仅信任此处提供的根证书。
+        ca-certs-pem: list<string>,
+    }
+
+    record tcp-keepalive {
+        // 空闲多久后发送首个探测包（毫秒，最少 5000）
+        time-ms: u64,
+        // 探测包重发间隔（毫秒，最少 1000）；省略则沿用系统默认
+        interval-ms: option<u64>,
+    }
+
+    record tcp-connect-options {
+        host: string,
+        port: u16,
+        ip-version: ip-version,
+        // 建连（含 DNS 与可选 TLS 握手）超时，默认 15 秒，范围 100ms ~ 120s
+        timeout-ms: option<u32>,
+        // 启用 TLS（客户端证书校验始终开启）
+        tls: option<tls-options>,
+        // 禁用 Nagle 算法（TCP_NODELAY）
+        nodelay: bool,
+        // 可选 TCP keepalive 配置
+        keepalive: option<tcp-keepalive>,
+        // 填了则走推送方式收数据，留空走拉取方式
+        event-name: option<string>,
+        // 推送方式下每次读取的最大字节数，默认 16 KiB，范围 1 ~ 64 KiB
+        push-chunk-size: option<u32>,
+    }
+
+    record tcp-info {
+        id: u32,
+        local-addr: socket-addr,
+        peer-addr: socket-addr,
+        tls: bool,
+        alpn-protocol: option<string>,
+        push-mode: bool,
+    }
+
+    record tcp-read-result {
+        data: list<u8>,
+        eof: bool,
+    }
+
+    record tcp-listen-options {
+        // 0 表示系统分配空闲端口；非 0 时禁止 1..=1023 特权端口
+        port: u16,
+        // false 仅绑回环（127.0.0.1 / ::1）；true 绑所有网卡（0.0.0.0 / ::），需 `socket.lan`
+        bind-all-interfaces: bool,
+        // false 使用 IPv4，true 使用 IPv6
+        ipv6: bool,
+        // 监听 backlog，默认 64，范围 1 ~ 128
+        backlog: option<u32>,
+        // 填了则以推送方式通知接入连接（type = "tcp-accepted"），留空则用 tcp-accept 拉取
+        event-name: option<string>,
+        // 仅推送模式监听时有效：新接入连接默认推送到该事件名；留空则新连接为拉取模式
+        connection-event-name: option<string>,
+        // 新接入连接推送模式的块大小，默认 16 KiB，范围 1 ~ 64 KiB
+        push-chunk-size: option<u32>,
+        // 新接入连接是否默认启用 TCP_NODELAY
+        nodelay: bool,
+    }
+
+    record tcp-listener-info {
+        id: u32,
+        local-addr: socket-addr,
+        bind-all-interfaces: bool,
+        push-mode: bool,
+    }
+
+    enum udp-bind-scope {
+        // 公网出站客户端临时端口（port 必须为 0；仅需 `socket.udp`，过滤非公网来源数据报）
+        public-client,
+        // 仅本机回环（127.0.0.1 / ::1；仅需 `socket.udp`）
+        loopback,
+        // 绑定所有网卡（0.0.0.0 / ::；需 `socket.udp` + `socket.lan`，支持局域网、广播与组播）
+        all-interfaces,
+    }
+
+    record udp-bind-options {
+        scope: udp-bind-scope,
+        // 0 表示系统分配空闲端口；public-client 必须为 0；非 0 禁止 1..=1023 特权端口
+        port: u16,
+        // false 使用 IPv4，true 使用 IPv6
+        ipv6: bool,
+        // 仅 all-interfaces 下允许（常用于 mDNS / SSDP 等组播端口共享）
+        reuse-address: bool,
+        // 填了则以推送方式收数据报（type = "udp-datagram"），留空用 udp-recv* 拉取
+        event-name: option<string>,
+    }
+
+    record udp-info {
+        id: u32,
+        local-addr: socket-addr,
+        peer-addr: option<socket-addr>,
+        scope: udp-bind-scope,
+        push-mode: bool,
+    }
+
+    record udp-datagram {
+        data: list<u8>,
+        sender: socket-addr,
+    }
+
+    record socket-summary {
+        tcp-streams: list<tcp-info>,
+        tcp-listeners: list<tcp-listener-info>,
+        udp-sockets: list<udp-info>,
+    }
+
+    // ── TCP 客户端与流操作 ───────────────────────────────────────────
+
+    tcp-connect: async func(options: tcp-connect-options) -> result<tcp-info, string>;
+
+    // 写入全部字节并返回写入长度。单次最多 4 MiB；timeout-ms 默认 30s，范围 100ms ~ 120s。
+    tcp-write: async func(id: u32, data: list<u8>, timeout-ms: option<u32>) -> result<u32, string>;
+    tcp-flush: async func(id: u32, timeout-ms: option<u32>) -> result<_, string>;
+
+    // 拉取模式：读取至多 max-bytes（1 ~ 4 MiB）。超时返回 none；EOF 返回 eof=true。
+    tcp-read: async func(id: u32, max-bytes: u32, timeout-ms: option<u64>) -> result<option<tcp-read-result>, string>;
+
+    // 拉取模式：精确读取 exact-bytes（1 ~ 4 MiB）。超时返回 none 且已收字节保留在读缓冲不丢失；
+    // 读满前遇 EOF 返回已读字节且 eof=true。
+    tcp-read-exact: async func(id: u32, exact-bytes: u32, timeout-ms: option<u64>) -> result<option<tcp-read-result>, string>;
+
+    // 拉取模式：读至命中 delimiter（含 delimiter），总长不超过 max-bytes（1 ~ 4 MiB）。
+    // 超时返回 none 且已收字节保留在读缓冲不丢失；遇 EOF 返回剩余字节且 eof=true。
+    tcp-read-until: async func(id: u32, delimiter: list<u8>, max-bytes: u32, timeout-ms: option<u64>) -> result<option<tcp-read-result>, string>;
+
+    // 拉取模式：窥视至多 max-bytes（1 ~ 64 KiB）而不消费。
+    tcp-peek: async func(id: u32, max-bytes: u32, timeout-ms: option<u64>) -> result<option<tcp-read-result>, string>;
+
+    // 将已建立的明文拉取模式 TCP 连接原地升级为 TLS（STARTTLS）。
+    tcp-upgrade-tls: async func(id: u32, options: tls-options, timeout-ms: option<u32>) -> result<tcp-info, string>;
+
+    // 将拉取模式的 TCP 连接单向切换为推送模式（读缓冲中尚未取走的字节会先按序推送）。
+    tcp-start-push: async func(id: u32, event-name: string, push-chunk-size: option<u32>) -> result<tcp-info, string>;
+
+    // 半关闭或全关闭读/写半边（仍需 tcp-close 释放句柄）。
+    tcp-shutdown: async func(id: u32, mode: shutdown-mode) -> result<_, string>;
+
+    tcp-set-nodelay: func(id: u32, nodelay: bool) -> result<_, string>;
+    tcp-set-ttl: func(id: u32, ttl: u32) -> result<_, string>;
+    tcp-set-keepalive: func(id: u32, keepalive: option<tcp-keepalive>) -> result<_, string>;
+    get-tcp-info: func(id: u32) -> result<tcp-info, string>;
+    tcp-close: async func(id: u32) -> result<_, string>;
+
+    // ── TCP 服务端监听 ───────────────────────────────────────────────
+
+    tcp-listen: async func(options: tcp-listen-options) -> result<tcp-listener-info, string>;
+
+    // 拉取模式：接受一个新连接。可为新连接指定 connection-event-name 使其直接进入推送模式。
+    tcp-accept: async func(
+        listener-id: u32,
+        timeout-ms: option<u64>,
+        connection-event-name: option<string>,
+        push-chunk-size: option<u32>,
+    ) -> result<option<tcp-info>, string>;
+
+    get-tcp-listener-info: func(listener-id: u32) -> result<tcp-listener-info, string>;
+    tcp-listener-close: async func(listener-id: u32) -> result<_, string>;
+
+    // ── UDP 套接字 ───────────────────────────────────────────────────
+
+    udp-bind: async func(options: udp-bind-options) -> result<udp-info, string>;
+    udp-connect: async func(id: u32, host: string, port: u16) -> result<socket-addr, string>;
+    udp-send-to: async func(id: u32, host: string, port: u16, data: list<u8>) -> result<u32, string>;
+    udp-send: async func(id: u32, data: list<u8>) -> result<u32, string>;
+
+    udp-recv-from: async func(id: u32, timeout-ms: option<u64>) -> result<option<udp-datagram>, string>;
+    udp-recv: async func(id: u32, timeout-ms: option<u64>) -> result<option<list<u8>>, string>;
+    udp-peek-from: async func(id: u32, timeout-ms: option<u64>) -> result<option<udp-datagram>, string>;
+
+    // 开启广播（SO_BROADCAST）需要 `socket.lan` 权限。
+    udp-set-broadcast: async func(id: u32, enabled: bool) -> result<_, string>;
+    udp-set-ttl: func(id: u32, ttl: u32) -> result<_, string>;
+    udp-set-multicast-ttl-v4: func(id: u32, ttl: u32) -> result<_, string>;
+    udp-set-multicast-loop-v4: func(id: u32, enabled: bool) -> result<_, string>;
+    udp-set-multicast-loop-v6: func(id: u32, enabled: bool) -> result<_, string>;
+
+    // 加入组播组需要 `socket.lan` 权限。
+    udp-join-multicast-v4: async func(id: u32, multicast-addr: string, interface-ip: option<string>) -> result<_, string>;
+    udp-leave-multicast-v4: func(id: u32, multicast-addr: string, interface-ip: option<string>) -> result<_, string>;
+    udp-join-multicast-v6: async func(id: u32, multicast-addr: string, interface-index: u32) -> result<_, string>;
+    udp-leave-multicast-v6: func(id: u32, multicast-addr: string, interface-index: u32) -> result<_, string>;
+
+    get-udp-info: func(id: u32) -> result<udp-info, string>;
+    udp-close: async func(id: u32) -> result<_, string>;
+
+    // ── DNS 解析与状态查询 ───────────────────────────────────────────
+
+    resolve-host: async func(host: string, ip-version: ip-version, timeout-ms: option<u32>) -> result<list<string>, string>;
+    list-sockets: func() -> socket-summary;
+}
