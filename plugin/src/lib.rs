@@ -238,41 +238,48 @@ fn build_ui(state: &State, element_id: &str) {
     let root = Element::new(ElementType::Div, None)
         .flex()
         .flex_direction(FlexDirection::Column)
-        .gap(9)
+        .align_center()
         .padding(16)
         .width_full();
+    let content = Element::new(ElementType::Div, None)
+        .flex()
+        .flex_direction(FlexDirection::Column)
+        .gap(9)
+        .width_full()
+        .max_width(640);
 
     let head = Element::new(ElementType::Div, None)
         .flex()
         .flex_direction(FlexDirection::Row)
         .width_full();
-    head.child(text_element("在线获取", 18, "#172019").flex_grow(1.0));
-    head.child(text_element("AstroBox 插件", 10, "#727d74"));
-    root.child(head);
+    head.child(text_element("在线获取", 18, "#F5F7F5").flex_grow(1.0));
+    head.child(text_element("AstroBox 插件", 10, "#9AA69E"));
+    content.child(head);
 
     let online = if state.device_addr.is_empty() {
         format!("● {}", state.device_name)
     } else {
         format!("● 已连接 {} · {}", state.device_name, state.device_addr)
     };
-    root.child(text_element(&online, 11, "#5f7064"));
+    content.child(text_element(&online, 11, "#96A89D"));
 
     for (index, item) in state.items.iter().enumerate() {
-        root.child(card(index, item, state.busy == index + 1));
+        content.child(card(index, item, state.busy == index + 1));
     }
 
     if !state.message.is_empty() {
-        root.child(text_element(&state.message, 11, "#19724a"));
+        content.child(text_element(&state.message, 11, "#6FE3A6"));
     }
     if state.loaded && state.items.is_empty() && state.message.is_empty() {
-        root.child(text_element("在线源没有资源", 11, "#87938a"));
+        content.child(text_element("在线源没有资源", 11, "#98A69C"));
     }
-    root.child(text_element(
+    content.child(text_element(
         "源：ZIserver/astrolink-getter/index.json · Zopus 魔改",
         10,
-        "#87938a",
+        "#98A69C",
     ));
 
+    root.child(content);
     ui::render(element_id, root);
 }
 
