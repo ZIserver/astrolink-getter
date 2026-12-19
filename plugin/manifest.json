@@ -2,7 +2,7 @@
   "name": "Canopus(魔改版)",
   "icon": "icon.png",
   "version": "0.1.2",
-  "description": "在线获取 Canopus 魔改的模块管理器与 AstroLink 模块。",
+  "description": "在线获取 Canopus 魔改的模块管理器与环上交流魔改的 AstroLink 模块。",
   "author": "Canopus",
   "website": "https://github.com/ZIserver/astrolink-getter",
   "entry": "plugin.wasm",

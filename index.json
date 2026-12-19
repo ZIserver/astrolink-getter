@@ -18,9 +18,9 @@
     },
     {
       "id": "canopus_astrolink",
-      "name": "AstroLink（Canopus 魔改）",
+      "name": "AstroLink（环上交流魔改）",
       "type": "canopus",
-      "description": "Canopus 魔改：给快应用提供跨设备互联服务的 AstroLink 模块。",
+      "description": "环上交流魔改：给快应用提供跨设备互联服务的 AstroLink 模块。",
       "version": "0.1.15",
       "versionCode": 59,
       "file": "downloads/astrolink-0.1.15.face",
