@@ -1,7 +1,7 @@
 //! AstroLink 获取器 — AstroBox API Level 4 插件（Rust 组件）
 //!
-//! V5 UI: 白卡片、透明底。在线读 ZIserver/astrolink-getter/index.json，
-//! 下载 Canopus 魔改的 Canopus 模块管理器 / AstroLink .face 并交给安装队列。
+//! V5 UI: 白卡片、透明底。按设备机型匹配 AstroLink 版本；
+//! `canopus_manager` 仅对小米手环 9 / NFC 提供魔改安装表盘。
 
 wit_bindgen::generate!({
     path: "wit",
@@ -11,8 +11,8 @@ wit_bindgen::generate!({
 
 use std::sync::Mutex;
 
-use astrobox::psys_host_v4::device;
-use astrobox::psys_host_v4::queue::{self, InstallSource, InstallTask, ResourceType};
+use astrobox::psys_host_v4::{device, dialog, queue, watchface};
+use astrobox::psys_host_v4::queue::{InstallSource, InstallTask, ResourceType};
 use astrobox::psys_host_v4::ui::{self, Element, ElementType, FlexDirection};
 use exports::astrobox::psys_plugin_v4::{event, lifecycle};
 use waki::{Client, Method};
@@ -22,7 +22,66 @@ const INDEX_URLS: [&str; 2] = [
     "https://ziserver.github.io/astrolink-getter/index.json",
 ];
 const FILE_BASE: &str = "https://raw.githubusercontent.com/ZIserver/astrolink-getter/main/";
-const UA: &str = "Canopus-AstroLink-Getter/0.1.0";
+const OFFICIAL_MANAGER_URL: &str =
+    "https://abox.run/open?source=resv2&id=canopus_manager&provider=OfficialV2";
+const MANAGER_ID: &str = "canopus_manager";
+const UA: &str = "Canopus-AstroLink-Getter/0.1.3";
+
+#[derive(Clone, Copy, PartialEq, Eq, Default)]
+enum Model {
+    #[default]
+    Unknown,
+    Band9,
+    Band9Pro,
+    Band10,
+    Band10Pro,
+    Band11,
+}
+
+impl Model {
+    fn key(self) -> Option<&'static str> {
+        match self {
+            Model::Band9 => Some("xiaomi-band-9"),
+            Model::Band9Pro => Some("xiaomi-band-9-pro"),
+            Model::Band10 => Some("xiaomi-band-10"),
+            Model::Band10Pro => Some("xiaomi-band-10-pro"),
+            Model::Band11 => Some("xiaomi-band-11"),
+            Model::Unknown => None,
+        }
+    }
+
+    fn label(self) -> &'static str {
+        match self {
+            Model::Band9 => "小米手环 9 / NFC",
+            Model::Band9Pro => "小米手环 9 Pro",
+            Model::Band10 => "小米手环 10",
+            Model::Band10Pro => "小米手环 10 Pro",
+            Model::Band11 => "小米手环 11",
+            Model::Unknown => "未知机型",
+        }
+    }
+}
+
+fn detect_model(name: &str) -> Model {
+    let compact: String = name
+        .chars()
+        .filter(|c| !c.is_whitespace() && *c != '-' && *c != '_')
+        .collect::<String>()
+        .to_lowercase();
+    if compact.contains("9pro") {
+        Model::Band9Pro
+    } else if compact.contains("10pro") {
+        Model::Band10Pro
+    } else if compact.contains("11") {
+        Model::Band11
+    } else if compact.contains("10") {
+        Model::Band10
+    } else if compact.contains("band9") || compact.contains("手环9") || compact.contains("9nfc") {
+        Model::Band9
+    } else {
+        Model::Unknown
+    }
+}
 
 #[derive(Clone)]
 struct Item {
@@ -34,6 +93,16 @@ struct Item {
     version_code: u64,
     file: String,
     size: u64,
+    models: Vec<String>,
+}
+
+impl Item {
+    fn matches(&self, model: Model) -> bool {
+        self.models.is_empty()
+            || model
+                .key()
+                .is_some_and(|key| self.models.iter().any(|candidate| candidate == key))
+    }
 }
 
 #[derive(Clone, Default)]
@@ -42,6 +111,8 @@ struct State {
     items: Vec<Item>,
     device_name: String,
     device_addr: String,
+    model: Model,
+    manager_installed: Option<bool>,
     message: String,
     busy: usize,
     loaded: bool,
@@ -79,6 +150,17 @@ fn parse_index(bytes: &[u8]) -> Result<Vec<Item>, String> {
     let mut items = Vec::new();
     for item in array {
         let text = |key: &str| item.get(key).and_then(|v| v.as_str()).unwrap_or("").to_string();
+        let models = item
+            .get("models")
+            .and_then(|value| value.as_array())
+            .map(|values| {
+                values
+                    .iter()
+                    .filter_map(|value| value.as_str())
+                    .map(String::from)
+                    .collect()
+            })
+            .unwrap_or_default();
         items.push(Item {
             id: text("id"),
             name: text("name"),
@@ -88,6 +170,7 @@ fn parse_index(bytes: &[u8]) -> Result<Vec<Item>, String> {
             version_code: item.get("versionCode").and_then(|v| v.as_u64()).unwrap_or(0),
             file: text("file"),
             size: item.get("size").and_then(|v| v.as_u64()).unwrap_or(0),
+            models,
         });
     }
     Ok(items)
@@ -115,6 +198,17 @@ async fn refresh() {
         Some(first) => (first.name.clone(), first.addr.clone()),
         None => ("未连接设备".to_string(), String::new()),
     };
+    let model = detect_model(&device_name);
+    let mut manager_installed = None;
+    let mut face_error = String::new();
+    if !device_addr.is_empty() {
+        match watchface::get_watchface_list(device_addr.clone()).await {
+            Ok(list) => {
+                manager_installed = Some(list.iter().any(|face| face.id == MANAGER_ID));
+            }
+            Err(err) => face_error = format!("读取已安装表盘失败：{err}"),
+        }
+    }
 
     with_state(|state| {
         if let Some(items) = fetched {
@@ -125,11 +219,16 @@ async fn refresh() {
         }
         state.device_name = device_name;
         state.device_addr = device_addr;
+        state.model = model;
+        state.manager_installed = manager_installed;
         state.loaded = true;
+        if !face_error.is_empty() {
+            state.message = face_error.clone();
+        }
     });
 }
 
-async fn install(index: usize) {
+async fn perform_install(index: usize) {
     let (item, addr) = with_state(|state| {
         let Some(item) = state.items.get(index).cloned() else {
             return (None, String::new());
@@ -137,11 +236,6 @@ async fn install(index: usize) {
         (Some(item), state.device_addr.clone())
     });
     let Some(item) = item else { return; };
-    if addr.is_empty() {
-        with_state(|state| state.message = "请先在 AstroBox 连接手环".to_string());
-        render_current().await;
-        return;
-    }
 
     with_state(|state| {
         state.busy = index + 1;
@@ -166,7 +260,11 @@ async fn install(index: usize) {
                     device_addr: addr,
                     res_type: ResourceType::Watchface,
                     source: InstallSource::Bytes(bytes),
-                    watchface_id: None,
+                    watchface_id: if item.id == MANAGER_ID {
+                        Some(MANAGER_ID.to_string())
+                    } else {
+                        None
+                    },
                 };
                 match queue::enqueue_install(task).await {
                     Ok(task_id) => Ok(format!("已加入安装队列：{task_id}")),
@@ -184,6 +282,60 @@ async fn install(index: usize) {
         };
     });
     render_current().await;
+}
+
+async fn install(index: usize) {
+    let (item, addr, model) = with_state(|state| {
+        let item = state.items.get(index).cloned();
+        (item, state.device_addr.clone(), state.model)
+    });
+    let Some(item) = item else { return; };
+    if addr.is_empty() {
+        with_state(|state| state.message = "请先在 AstroBox 连接手环".to_string());
+        render_current().await;
+        return;
+    }
+    if item.id == MANAGER_ID && model != Model::Band9 {
+        with_state(|state| state.message = "Canopus 魔改安装表盘仅对小米手环 9 / NFC 开放".to_string());
+        render_current().await;
+        return;
+    }
+
+    if item.id.starts_with("astrolink") {
+        match watchface::get_watchface_list(addr.clone()).await {
+            Ok(list) if list.iter().any(|face| face.id == MANAGER_ID) => {}
+            Ok(_) if model == Model::Band9 => {
+                with_state(|state| {
+                    state.message = "未安装 Canopus 安装表盘，正在自动下载魔改版…".to_string()
+                });
+                let manager_index = with_state(|state| {
+                    state.items.iter().position(|candidate| candidate.id == MANAGER_ID)
+                });
+                if let Some(manager_index) = manager_index {
+                    perform_install(manager_index).await;
+                } else {
+                    with_state(|state| state.message = "在线源缺少 Canopus 安装表盘".to_string());
+                    render_current().await;
+                }
+                return;
+            }
+            Ok(_) => {
+                dialog::open_url(OFFICIAL_MANAGER_URL);
+                with_state(|state| {
+                    state.message = "未安装 Canopus 安装表盘，已打开官方安装页面".to_string()
+                });
+                render_current().await;
+                return;
+            }
+            Err(error) => {
+                with_state(|state| state.message = format!("检查已安装表盘失败：{error}"));
+                render_current().await;
+                return;
+            }
+        }
+    }
+
+    perform_install(index).await;
 }
 
 fn text_element(content: &str, size: u32, color: &str) -> Element {
@@ -234,6 +386,36 @@ fn card(index: usize, item: &Item, busy: bool) -> Element {
     card
 }
 
+fn official_manager_card() -> Element {
+    let card = Element::new(ElementType::Div, None)
+        .flex()
+        .flex_direction(FlexDirection::Column)
+        .gap(7)
+        .padding(12)
+        .radius(13)
+        .bg("#ffffff")
+        .width_full();
+    card.child(text_element("Canopus 模块管理器（官方）", 14, "#172019"));
+    card.child(text_element("非小米手环 9 系列请先安装官方 Canopus 安装表盘。", 11, "#6a776e"));
+
+    let bottom = Element::new(ElementType::Div, None)
+        .flex()
+        .flex_direction(FlexDirection::Row)
+        .width_full();
+    bottom.child(text_element("watchface · 官方源", 10, "#87938a").flex_grow(1.0));
+    bottom.child(
+        Element::new(ElementType::Button, Some("前往安装"))
+            .on(ui::Event::Click, "open:official_manager")
+            .padding(7)
+            .radius(7)
+            .bg("#19724a")
+            .text_color("#ffffff")
+            .size(11),
+    );
+    card.child(bottom);
+    card
+}
+
 fn build_ui(state: &State, element_id: &str) {
     let root = Element::new(ElementType::Div, None)
         .flex()
@@ -259,19 +441,40 @@ fn build_ui(state: &State, element_id: &str) {
     let online = if state.device_addr.is_empty() {
         format!("● {}", state.device_name)
     } else {
-        format!("● 已连接 {} · {}", state.device_name, state.device_addr)
+        format!("● 已连接 {} · {}", state.device_name, state.model.label())
     };
     content.child(text_element(&online, 11, "#96A89D"));
+    if !state.device_addr.is_empty() {
+        let installed = match state.manager_installed {
+            Some(true) => "已安装",
+            Some(false) => "未安装",
+            None => "未检查",
+        };
+        content.child(text_element(
+            &format!("● Canopus 安装表盘：{installed}"),
+            10,
+            "#96A89D",
+        ));
+    }
 
+    let mut shown = 0usize;
     for (index, item) in state.items.iter().enumerate() {
-        content.child(card(index, item, state.busy == index + 1));
+        if item.matches(state.model) {
+            content.child(card(index, item, state.busy == index + 1));
+            shown += 1;
+        }
+    }
+    if state.model != Model::Band9 && state.model != Model::Unknown {
+        content.child(official_manager_card());
     }
 
     if !state.message.is_empty() {
         content.child(text_element(&state.message, 11, "#6FE3A6"));
     }
-    if state.loaded && state.items.is_empty() && state.message.is_empty() {
-        content.child(text_element("在线源没有资源", 11, "#98A69C"));
+    if state.loaded && shown == 0 && state.model == Model::Unknown {
+        content.child(text_element("无法识别机型：设备名中需要包含 9 / 9 Pro / 10 / 10 Pro / 11。", 11, "#98A69C"));
+    } else if state.loaded && shown == 0 && state.message.is_empty() {
+        content.child(text_element("当前机型没有可用资源", 11, "#98A69C"));
     }
     content.child(text_element(
         "源：ZIserver/astrolink-getter/index.json · Canopus 魔改",
@@ -327,6 +530,10 @@ impl event::Guest for Component {
                 refresh().await;
                 render_current().await;
             });
+        } else if event_id == "open:official_manager" {
+            dialog::open_url(OFFICIAL_MANAGER_URL);
+            with_state(|state| state.message = "已打开官方 Canopus 安装页面".to_string());
+            render_current().await;
         } else if let Some(rest) = event_id.strip_prefix("get:") {
             if let Ok(index) = rest.parse::<usize>() {
                 wit_bindgen::spawn(async move {
@@ -347,7 +554,7 @@ impl event::Guest for Component {
             if state.items.is_empty() {
                 "AstroLink 获取器".to_string()
             } else {
-                format!("{} 项在线资源", state.items.len())
+                format!("{} 项在线资源", state.items.iter().filter(|item| item.matches(state.model)).count())
             }
         });
         ui::render_to_text_card(&card_id, &text);
