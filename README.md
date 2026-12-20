@@ -1,26 +1,37 @@
 # Canopus 在线获取源 · backend
 
-这个仓库是 **AstroBox 插件 AstroLink Getter 的自建数据源**，提供 Canopus 魔改的模块管理器与环上交流魔改的 AstroLink，不指向官方仓库。
+AstroBox 插件 **Canopus(魔改版)** 的自建数据源。
 
-## 端点
+- 索引：`https://raw.githubusercontent.com/ZIserver/astrolink-getter/main/index.json`
+- 文件：`https://raw.githubusercontent.com/ZIserver/astrolink-getter/main/<file>`
+- 官方 Canopus 管理器：`https://abox.run/open?source=resv2&id=canopus_manager&provider=OfficialV2`
 
-- 索引（插件唯一请求入口）：
-  `https://raw.githubusercontent.com/ZIserver/astrolink-getter/main/index.json`
-- 文件（index.json 里的 `file` 字段）：
-  `https://raw.githubusercontent.com/ZIserver/astrolink-getter/main/downloads/<file>`
+## index.json schema 2
 
-## 内容
+每个 item 的 `models` 是适用机型（`xiaomi-band-9` / `xiaomi-band-9-pro` / `xiaomi-band-10` / `xiaomi-band-10-pro` / `xiaomi-band-11`）。
+插件按连接设备的 name 自动识别机型、只显示匹配的 AstroLink 版本。
 
-| id | 名称 | 版本 | versionCode | 文件 | 大小 |
-|---|---|---|---:|---|---:|
-| `canopus_manager` | Canopus 模块管理器 | 0.3.15 | 315 | `downloads/Canopus-Installer-xiaomi-band-9-3.1.35.face` | 313,723 B |
-| `canopus_astrolink` | AstroLink（环上交流魔改） | 0.1.15 | 59 | `downloads/astrolink-0.1.15.face` | 167,420 B |
+- `canopus_manager`：**仅 `xiaomi-band-9`（9 / NFC）**。0.3.15 / 315，
+  `downloads/Canopus-Installer-xiaomi-band-9-3.1.35.face`，313,723 B，安装时 watchface id 写为 `canopus_manager`。
+- AstroLink（环上交流魔改）：按机型分 5 个 `.canopus` 包：
 
-目标：`xiaomi-band-9-3.1.35`。两个包都是 `.face` 表盘式安装包。
+| 机型 | 文件 | 大小 | targets |
+|---|---|---:|---|
+| 小米手环 9 / NFC | `downloads/xiaomi-band-9/astrolink-0.1.15.canopus` | 288,768 B | 3.1.32, 3.1.35 |
+| 小米手环 9 Pro | `downloads/xiaomi-band-9-pro/astrolink-0.1.15.canopus` | 145,408 B | 3.1.190 |
+| 小米手环 10 | `downloads/xiaomi-band-10/astrolink-0.1.15.canopus` | 271,360 B | 3.1.28, 3.1.33 |
+| 小米手环 10 Pro | `downloads/xiaomi-band-10-pro/astrolink-0.1.15.canopus` | 407,040 B | 3.101.036, 3.101.043, 4.103.053* |
+| 小米手环 11 | `downloads/xiaomi-band-11/astrolink-0.1.15.canopus` | 538,112 B | 4.100.139, 4.100.155, 4.100.179, 4.100.211* |
 
-## 更新流程
+`*` 4.103.053 / 4.100.211 为强制候选试编译，未真机验证。
 
-1. 把新的魔改文件放进 `downloads/`
-2. 改 `index.json`：version / versionCode / size / sha256
-3. `git add . && git commit -m "update" && git push`
-4. 插件每次打开都拉 `index.json`，不用重新发版
+## 插件流程
+
+- 点击 AstroLink：先用 `watchface.get_watchface_list` 查 `id == "canopus_manager"` 的已安装表盘。
+- 没装、非 9 系列（9 Pro 不算 9 系列）→ 打开官方获取链接。
+- 没装、是 9 / NFC → 自动下载魔改 `Canopus 模块管理器` 并入队（watchface_id = `canopus_manager`），再退出本次下载。
+- 已装 → 下载匹配该机型的 AstroLink 包。
+
+## Release
+
+- `v2026.12.20`：插件 `astrolink-getter-0.1.3.abp` + 5 个机型包 + all 包。
