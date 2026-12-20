@@ -11,7 +11,7 @@ wit_bindgen::generate!({
 
 use std::sync::Mutex;
 
-use astrobox::psys_host_v4::{device, dialog, queue, watchface};
+use astrobox::psys_host_v4::{device, dialog, queue, transport, watchface};
 use astrobox::psys_host_v4::queue::{InstallSource, InstallTask, ResourceType};
 use astrobox::psys_host_v4::ui::{self, Element, ElementType, FlexDirection};
 use exports::astrobox::psys_plugin_v4::{event, lifecycle};
@@ -68,19 +68,55 @@ fn detect_model(name: &str) -> Model {
         .filter(|c| !c.is_whitespace() && *c != '-' && *c != '_')
         .collect::<String>()
         .to_lowercase();
-    if compact.contains("9pro") {
+    if compact.contains("9pro") || compact.contains("n67") {
         Model::Band9Pro
-    } else if compact.contains("10pro") {
+    } else if compact.contains("10pro") || compact.contains("p67") {
         Model::Band10Pro
-    } else if compact.contains("11") {
+    } else if compact.contains("11") || compact.contains("q66") {
         Model::Band11
-    } else if compact.contains("10") {
+    } else if compact.contains("10") || compact.contains("o66") {
         Model::Band10
-    } else if compact.contains("band9") || compact.contains("手环9") || compact.contains("9nfc") {
+    } else if compact.contains("band9") || compact.contains("手环9") || compact.contains("9nfc") || compact.contains("n66") {
         Model::Band9
     } else {
         Model::Unknown
     }
+}
+
+/// Ask the watch over Xiaomi Vela protobuf: WearPacket{type:SYSTEM,id:2} → DeviceInfo.
+/// `DeviceInfo.model` is a real model string, unlike `device.name` (a user display alias).
+async fn query_device_model(addr: &str) -> Option<String> {
+    const REQUEST_JSON: &str = r#"{"type":"SYSTEM","id":2}"#;
+    let wire = transport::from_json(
+        transport::Protocol::XiaomiVelaV5Protobuf,
+        REQUEST_JSON,
+    )
+    .ok()?;
+    let response = transport::request(addr.to_string(), wire).await.ok()?;
+    let text = transport::to_json(transport::Protocol::XiaomiVelaV5Protobuf, &response);
+    let value: serde_json::Value = serde_json::from_str(&text).ok()?;
+    fn walk(value: &serde_json::Value) -> Option<String> {
+        match value {
+            serde_json::Value::Object(map) => {
+                for key in ["model", "productDevice", "product_device"] {
+                    if let Some(text) = map.get(key).and_then(|v| v.as_str()) {
+                        if !text.trim().is_empty() {
+                            return Some(text.to_string());
+                        }
+                    }
+                }
+                map.values().find_map(walk)
+            }
+            serde_json::Value::Array(items) => items.iter().find_map(walk),
+            _ => None,
+        }
+    }
+    walk(&value)
+}
+
+fn refine_model(current: Model, raw: &str) -> Model {
+    let detected = detect_model(raw);
+    if detected != Model::Unknown { detected } else { current }
 }
 
 #[derive(Clone)]
@@ -199,17 +235,9 @@ async fn refresh() {
         None => ("未连接设备".to_string(), String::new()),
     };
     let model = detect_model(&device_name);
-    let mut manager_installed = None;
-    let mut face_error = String::new();
-    if !device_addr.is_empty() {
-        match watchface::get_watchface_list(device_addr.clone()).await {
-            Ok(list) => {
-                manager_installed = Some(list.iter().any(|face| face.id == MANAGER_ID));
-            }
-            Err(err) => face_error = format!("读取已安装表盘失败：{err}"),
-        }
-    }
 
+    // Publish the device list first: any watchface/transport permission prompt must
+    // not leave the UI stuck on "未连接设备".
     with_state(|state| {
         if let Some(items) = fetched {
             state.items = items;
@@ -220,11 +248,8 @@ async fn refresh() {
         state.device_name = device_name;
         state.device_addr = device_addr;
         state.model = model;
-        state.manager_installed = manager_installed;
+        state.manager_installed = None;
         state.loaded = true;
-        if !face_error.is_empty() {
-            state.message = face_error.clone();
-        }
     });
 }
 
@@ -444,18 +469,6 @@ fn build_ui(state: &State, element_id: &str) {
         format!("● 已连接 {} · {}", state.device_name, state.model.label())
     };
     content.child(text_element(&online, 11, "#96A89D"));
-    if !state.device_addr.is_empty() {
-        let installed = match state.manager_installed {
-            Some(true) => "已安装",
-            Some(false) => "未安装",
-            None => "未检查",
-        };
-        content.child(text_element(
-            &format!("● Canopus 安装表盘：{installed}"),
-            10,
-            "#96A89D",
-        ));
-    }
 
     let mut shown = 0usize;
     for (index, item) in state.items.iter().enumerate() {
@@ -498,6 +511,19 @@ struct Component;
 impl lifecycle::Guest for Component {
     async fn on_load() {
         refresh().await;
+        let addr = with_state(|state| state.device_addr.clone());
+        if !addr.is_empty() {
+            wit_bindgen::spawn(async move {
+                if let Some(raw) = query_device_model(&addr).await {
+                    let current = with_state(|state| state.model);
+                    let detected = refine_model(current, &raw);
+                    if detected != Model::Unknown {
+                        with_state(|state| state.model = detected);
+                        render_current().await;
+                    }
+                }
+            });
+        }
         println!("AstroLink 获取器已加载");
     }
 }
