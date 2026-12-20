@@ -82,8 +82,8 @@
         "xiaomi-band-10-3.1.33"
       ],
       "faceFile": "downloads/xiaomi-band-10/astrolink-0.1.15.face",
-      "faceSize": 722484,
-      "faceSha256": "f0c5de9ee9bb27d4bd59e4eedfcb897d16df04315d51e75f2140c15b6682996e"
+      "faceSize": 305524,
+      "faceSha256": "e84a836cdd6b1fd247e12d39594ab16f60b84ee26bee628a3f1eebb00c967085"
     },
     {
       "id": "astrolink_xiaomi_band_10_pro",
@@ -104,8 +104,8 @@
         "xiaomi-band-10-pro-4.103.053"
       ],
       "faceFile": "downloads/xiaomi-band-10-pro/astrolink-0.1.15.face",
-      "faceSize": 1059936,
-      "faceSha256": "bd1e63325ed8a8dbb1e7731aa07666c6a0742b57ff3abbad15815a369216e434"
+      "faceSize": 438816,
+      "faceSha256": "8185af27036c8d09d04459dc6b042258ca6fe4ee1104706c7a4bcba6d0dc4869"
     },
     {
       "id": "astrolink_xiaomi_band_11",
@@ -127,8 +127,8 @@
         "xiaomi-band-11-4.100.211"
       ],
       "faceFile": "downloads/xiaomi-band-11/astrolink-0.1.15.face",
-      "faceSize": 984864,
-      "faceSha256": "a6e3da8971f95620af0102c7ac2051906b36438ecda16d9ea68394e2f257687a"
+      "faceSize": 567904,
+      "faceSha256": "6e43a01f8e917ae8aa8b68ee5d24835b52efa14742f49054cd11f1b5883f0b2e"
     }
   ]
 }
