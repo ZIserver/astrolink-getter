@@ -28,7 +28,7 @@ const OFFICIAL_MANAGER_URL: &str =
     "https://abox.run/open?source=resv2&id=canopus_manager&provider=OfficialV2";
 const MANAGER_ID: &str = "canopus_manager";
 const ASTROLINK_FACE_ID: &str = "astrolink115";
-const UA: &str = "Canopus-AstroLink-Getter/0.1.8";
+const UA: &str = "Canopus-AstroLink-Getter/0.1.9";
 
 #[derive(Clone, Copy, PartialEq, Eq, Default)]
 enum Model {
@@ -88,7 +88,7 @@ fn detect_model(name: &str) -> Model {
 
 /// Ask the watch over Xiaomi Vela protobuf: WearPacket{type:SYSTEM,id:2} → DeviceInfo.
 /// `DeviceInfo.model` is a real model string, unlike `device.name` (a user display alias).
-async fn query_device_model(addr: &str) -> Option<String> {
+async fn query_device_identity(addr: &str) -> Option<(String, String)> {
     const REQUEST_JSON: &str = r#"{"type":"SYSTEM","id":2}"#;
     let wire = transport::from_json(
         transport::Protocol::XiaomiVelaV5Protobuf,
@@ -98,28 +98,37 @@ async fn query_device_model(addr: &str) -> Option<String> {
     let response = transport::request(addr.to_string(), wire).await.ok()?;
     let text = transport::to_json(transport::Protocol::XiaomiVelaV5Protobuf, &response);
     let value: serde_json::Value = serde_json::from_str(&text).ok()?;
-    fn walk(value: &serde_json::Value) -> Option<String> {
+    fn walk(value: &serde_json::Value, keys: &[&str]) -> Option<String> {
         match value {
             serde_json::Value::Object(map) => {
-                for key in ["model", "productDevice", "product_device"] {
-                    if let Some(text) = map.get(key).and_then(|v| v.as_str()) {
+                for key in keys {
+                    if let Some(text) = map.get(*key).and_then(|v| v.as_str()) {
                         if !text.trim().is_empty() {
                             return Some(text.to_string());
                         }
                     }
                 }
-                map.values().find_map(walk)
+                map.values().find_map(|value| walk(value, keys))
             }
-            serde_json::Value::Array(items) => items.iter().find_map(walk),
+            serde_json::Value::Array(items) => items.iter().find_map(|value| walk(value, keys)),
             _ => None,
         }
     }
-    walk(&value)
+    let model = walk(&value, &["model", "productDevice", "product_device"]).unwrap_or_default();
+    let firmware = walk(&value, &["firmwareVersion", "firmware_version"]).unwrap_or_default();
+    Some((model, firmware))
 }
 
 fn refine_model(current: Model, raw: &str) -> Model {
     let detected = detect_model(raw);
     if detected != Model::Unknown { detected } else { current }
+}
+
+#[derive(Clone)]
+struct FaceVariant {
+    firmware: String,
+    file: String,
+    size: u64,
 }
 
 #[derive(Clone)]
@@ -132,8 +141,7 @@ struct Item {
     version_code: u64,
     file: String,
     size: u64,
-    face_file: String,
-    face_size: u64,
+    faces: Vec<FaceVariant>,
     models: Vec<String>,
 }
 
@@ -153,6 +161,7 @@ struct State {
     device_name: String,
     device_addr: String,
     model: Model,
+    firmware: String,
     manager_installed: Option<bool>,
     message: String,
     busy: usize,
@@ -206,6 +215,27 @@ fn parse_index(bytes: &[u8]) -> Result<Vec<Item>, String> {
                     .collect()
             })
             .unwrap_or_default();
+        let faces = item
+            .get("faces")
+            .and_then(|value| value.as_array())
+            .map(|values| {
+                values
+                    .iter()
+                    .filter_map(|face| {
+                        let firmware = face.get("firmware")?.as_str()?.to_string();
+                        let file = face.get("file")?.as_str()?.to_string();
+                        if firmware.is_empty() || file.is_empty() {
+                            return None;
+                        }
+                        Some(FaceVariant {
+                            firmware,
+                            file,
+                            size: face.get("size").and_then(|v| v.as_u64()).unwrap_or(0),
+                        })
+                    })
+                    .collect()
+            })
+            .unwrap_or_default();
         items.push(Item {
             id: text("id"),
             name: text("name"),
@@ -215,8 +245,7 @@ fn parse_index(bytes: &[u8]) -> Result<Vec<Item>, String> {
             version_code: item.get("versionCode").and_then(|v| v.as_u64()).unwrap_or(0),
             file: text("file"),
             size: item.get("size").and_then(|v| v.as_u64()).unwrap_or(0),
-            face_file: text("faceFile"),
-            face_size: item.get("faceSize").and_then(|v| v.as_u64()).unwrap_or(0),
+            faces,
             models,
         });
     }
@@ -266,13 +295,42 @@ async fn refresh() {
 }
 
 async fn perform_install(index: usize) {
-    let (item, addr) = with_state(|state| {
+    let (item, addr, firmware) = with_state(|state| {
         let Some(item) = state.items.get(index).cloned() else {
-            return (None, String::new());
+            return (None, String::new(), String::new());
         };
-        (Some(item), state.device_addr.clone())
+        (
+            Some(item),
+            state.device_addr.clone(),
+            state.firmware.clone(),
+        )
     });
     let Some(item) = item else { return; };
+    let selected_face = if item.kind == "canopus" {
+        item.faces
+            .iter()
+            .find(|face| {
+                if firmware.is_empty() {
+                    item.faces.len() == 1
+                } else {
+                    firmware == face.firmware || firmware.contains(&face.firmware)
+                }
+            })
+            .cloned()
+    } else {
+        None
+    };
+    if item.kind == "canopus" && selected_face.is_none() {
+        with_state(|state| {
+            state.message = if firmware.is_empty() {
+                "正在读取手环固件版本，请稍后重试".to_string()
+            } else {
+                format!("暂无适配固件 {firmware} 的安装表盘")
+            };
+        });
+        render_current().await;
+        return;
+    }
 
     with_state(|state| {
         state.busy = index + 1;
@@ -284,8 +342,8 @@ async fn perform_install(index: usize) {
 
     let mut downloaded = None;
     let mut last_error = String::new();
-    let download_file = if item.kind == "canopus" && !item.face_file.is_empty() {
-        item.face_file.as_str()
+    let download_file = if let Some(face) = &selected_face {
+        face.file.as_str()
     } else {
         item.file.as_str()
     };
@@ -303,19 +361,24 @@ async fn perform_install(index: usize) {
     let result = match downloaded {
         None => Err(format!("下载失败：{last_error}")),
         Some(bytes) => {
-            if item.kind == "canopus" && (item.face_file.is_empty() || item.face_size == 0) {
-                with_state(|state| {
-                    state.busy = 0;
-                    state.message = "index.json 缺少该机型的 faceFile".to_string();
-                });
-                render_current().await;
-                return;
+            if let Some(face) = &selected_face {
+                if face.size > 0 && bytes.len() as u64 != face.size {
+                    with_state(|state| {
+                        state.busy = 0;
+                        state.message = format!(
+                            "安装表盘大小不匹配：{} != {}",
+                            bytes.len(),
+                            face.size
+                        );
+                    });
+                    render_current().await;
+                    return;
+                }
             }
-            if item.kind == "canopus" && item.face_size > 0 && bytes.len() as u64 != item.face_size {
+            if item.kind == "canopus" && selected_face.is_none() {
                 Err(format!(
-                    "安装表盘大小不匹配：{} != {}",
-                    bytes.len(),
-                    item.face_size
+                    "暂无适配固件 {} 的安装表盘",
+                    firmware
                 ))
             } else {
             let description = format!(
@@ -608,6 +671,13 @@ fn build_ui(state: &State, element_id: &str) {
 
     let online = if state.device_addr.is_empty() {
         format!("● {}", state.device_name)
+    } else if !state.firmware.is_empty() {
+        format!(
+            "● 已连接 {} · {} · 固件 {}",
+            state.device_name,
+            state.model.label(),
+            state.firmware
+        )
     } else {
         format!("● 已连接 {} · {}", state.device_name, state.model.label())
     };
@@ -673,6 +743,25 @@ async fn render_current() {
     }
 }
 
+async fn probe_device_identity() {
+    let addr = with_state(|state| state.device_addr.clone());
+    if addr.is_empty() {
+        return;
+    }
+    if let Some((model, firmware)) = query_device_identity(&addr).await {
+        with_state(|state| {
+            let detected = refine_model(state.model, &model);
+            if detected != Model::Unknown {
+                state.model = detected;
+            }
+            if !firmware.is_empty() {
+                state.firmware = firmware;
+            }
+        });
+        render_current().await;
+    }
+}
+
 struct Component;
 
 impl lifecycle::Guest for Component {
@@ -683,16 +772,7 @@ impl lifecycle::Guest for Component {
         timer::set_interval(1000, "astrolink-refresh");
         let addr = with_state(|state| state.device_addr.clone());
         if !addr.is_empty() {
-            wit_bindgen::spawn(async move {
-                if let Some(raw) = query_device_model(&addr).await {
-                    let current = with_state(|state| state.model);
-                    let detected = refine_model(current, &raw);
-                    if detected != Model::Unknown {
-                        with_state(|state| state.model = detected);
-                        render_current().await;
-                    }
-                }
-            });
+            wit_bindgen::spawn(async move { probe_device_identity().await; });
         }
         println!("AstroLink 获取器已加载");
     }
@@ -702,11 +782,21 @@ impl event::Guest for Component {
     async fn on_event(event_type: event::EventType, event_payload: String) -> String {
         if let event::EventType::Timer = event_type {
             if event_payload.contains("astrolink-refresh") {
-                let waiting = with_state(|state| {
-                    state.device_addr.is_empty() || state.model == Model::Unknown
+                let (waiting, need_probe) = with_state(|state| {
+                    (
+                        state.device_addr.is_empty()
+                            || state.model == Model::Unknown
+                            || state.firmware.is_empty(),
+                        !state.device_addr.is_empty() && state.firmware.is_empty(),
+                    )
                 });
                 if waiting {
                     refresh().await;
+                }
+                if need_probe {
+                    probe_device_identity().await;
+                }
+                if waiting {
                     render_current().await;
                 }
             }
