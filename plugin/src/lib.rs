@@ -17,15 +17,17 @@ use astrobox::psys_host_v4::ui::{self, Element, ElementType, FlexDirection};
 use exports::astrobox::psys_plugin_v4::{event, lifecycle};
 use waki::{Client, Method};
 
-const INDEX_URLS: [&str; 2] = [
-    "https://raw.githubusercontent.com/ZIserver/astrolink-getter/main/index.json",
-    "https://ziserver.github.io/astrolink-getter/index.json",
+const ROOTS: [&str; 5] = [
+    "https://ziserver.github.io/astrolink-getter/",
+    "https://fastly.jsdelivr.net/gh/ZIserver/astrolink-getter@main/",
+    "https://gcore.jsdelivr.net/gh/ZIserver/astrolink-getter@main/",
+    "https://ghproxy.net/https://raw.githubusercontent.com/ZIserver/astrolink-getter/main/",
+    "https://raw.githubusercontent.com/ZIserver/astrolink-getter/main/",
 ];
-const FILE_BASE: &str = "https://raw.githubusercontent.com/ZIserver/astrolink-getter/main/";
 const OFFICIAL_MANAGER_URL: &str =
     "https://abox.run/open?source=resv2&id=canopus_manager&provider=OfficialV2";
 const MANAGER_ID: &str = "canopus_manager";
-const UA: &str = "Canopus-AstroLink-Getter/0.1.3";
+const UA: &str = "Canopus-AstroLink-Getter/0.1.5";
 
 #[derive(Clone, Copy, PartialEq, Eq, Default)]
 enum Model {
@@ -215,8 +217,9 @@ fn parse_index(bytes: &[u8]) -> Result<Vec<Item>, String> {
 async fn refresh() {
     let mut fetched: Option<Vec<Item>> = None;
     let mut error = String::new();
-    for url in INDEX_URLS {
-        match http_get(url) {
+    for base in ROOTS {
+        let url = format!("{base}index.json");
+        match http_get(&url) {
             Ok(bytes) => match parse_index(&bytes) {
                 Ok(items) if !items.is_empty() => {
                     fetched = Some(items);
@@ -268,33 +271,40 @@ async fn perform_install(index: usize) {
     });
     render_current().await;
 
-    let url = format!("{FILE_BASE}{}", item.file);
-    let result = match http_get(&url) {
-        Err(error) => Err(format!("下载失败：{error}")),
-        Ok(bytes) => {
-            if bytes.is_empty() {
-                Err("下载内容为空".to_string())
-            } else {
-                let task = InstallTask {
-                    name: item.name.clone(),
-                    description: Some(format!(
-                        "{} · {} · {} · {}",
-                        item.version, item.version_code, item.kind, item.size
-                    )),
-                    icon: None,
-                    device_addr: addr,
-                    res_type: ResourceType::Watchface,
-                    source: InstallSource::Bytes(bytes),
-                    watchface_id: if item.id == MANAGER_ID {
-                        Some(MANAGER_ID.to_string())
-                    } else {
-                        None
-                    },
-                };
-                match queue::enqueue_install(task).await {
-                    Ok(task_id) => Ok(format!("已加入安装队列：{task_id}")),
-                    Err(error) => Err(format!("入队失败：{error}")),
-                }
+    let mut downloaded = None;
+    let mut last_error = String::new();
+    for base in ROOTS {
+        match http_get(&format!("{base}{}", item.file)) {
+            Ok(bytes) if !bytes.is_empty() => {
+                downloaded = Some(bytes);
+                break;
+            }
+            Ok(_) => last_error = "下载内容为空".to_string(),
+            Err(error) => last_error = error,
+        }
+    }
+    let result = match downloaded {
+        None => Err(format!("下载失败：{last_error}")),
+        Some(bytes) => {
+            let task = InstallTask {
+                name: item.name.clone(),
+                description: Some(format!(
+                    "{} · {} · {} · {}",
+                    item.version, item.version_code, item.kind, item.size
+                )),
+                icon: None,
+                device_addr: addr,
+                res_type: ResourceType::Watchface,
+                source: InstallSource::Bytes(bytes),
+                watchface_id: if item.id == MANAGER_ID {
+                    Some(MANAGER_ID.to_string())
+                } else {
+                    None
+                },
+            };
+            match queue::enqueue_install(task).await {
+                Ok(task_id) => Ok(format!("已加入安装队列：{task_id}")),
+                Err(error) => Err(format!("入队失败：{error}")),
             }
         }
     };
