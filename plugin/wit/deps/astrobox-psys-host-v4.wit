@@ -372,27 +372,6 @@ interface queue {
         watchface-id: option<string>,
     }
 
-    // 新式包安装：包含 Canopus 模块和资源包。
-    enum package-type {
-        quickapp,
-        watchface,
-        firmware,
-        canopus,
-        res-pack,
-    }
-
-    record package-install-task {
-        name: string,
-        description: option<string>,
-        icon: option<string>,
-        device-addr: string,
-        res-type: package-type,
-        source: install-source,
-        watchface-id: option<string>,
-    }
-
-    enqueue-package: async func(task: package-install-task) -> result<string, string>;
-
     // 往安装队列里加一个安装任务，返回任务 id。成功只表示已入队，不表示已装上；
     // 任务状态变化会以插件消息的形式送回，事件名 `queue.task`（见 `on-event` 的
     // `plugin-message`），payload 是 JSON：

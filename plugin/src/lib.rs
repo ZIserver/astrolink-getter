@@ -27,7 +27,8 @@ const ROOTS: [&str; 5] = [
 const OFFICIAL_MANAGER_URL: &str =
     "https://abox.run/open?source=resv2&id=canopus_manager&provider=OfficialV2";
 const MANAGER_ID: &str = "canopus_manager";
-const UA: &str = "Canopus-AstroLink-Getter/0.1.6";
+const ASTROLINK_FACE_ID: &str = "astrolink115";
+const UA: &str = "Canopus-AstroLink-Getter/0.1.7";
 
 #[derive(Clone, Copy, PartialEq, Eq, Default)]
 enum Model {
@@ -131,6 +132,8 @@ struct Item {
     version_code: u64,
     file: String,
     size: u64,
+    face_file: String,
+    face_size: u64,
     models: Vec<String>,
 }
 
@@ -153,6 +156,10 @@ struct State {
     manager_installed: Option<bool>,
     message: String,
     busy: usize,
+    progress: Option<f32>,
+    progress_label: String,
+    pending_face_id: Option<String>,
+    pending_face_kind: u8,
     loaded: bool,
 }
 
@@ -208,6 +215,8 @@ fn parse_index(bytes: &[u8]) -> Result<Vec<Item>, String> {
             version_code: item.get("versionCode").and_then(|v| v.as_u64()).unwrap_or(0),
             file: text("file"),
             size: item.get("size").and_then(|v| v.as_u64()).unwrap_or(0),
+            face_file: text("faceFile"),
+            face_size: item.get("faceSize").and_then(|v| v.as_u64()).unwrap_or(0),
             models,
         });
     }
@@ -267,14 +276,21 @@ async fn perform_install(index: usize) {
 
     with_state(|state| {
         state.busy = index + 1;
-        state.message = format!("正在下载 {}…", item.name);
+        state.message = format!("正在下载 {} 的安装表盘…", item.name);
+        state.progress = None;
+        state.progress_label.clear();
     });
     render_current().await;
 
     let mut downloaded = None;
     let mut last_error = String::new();
+    let download_file = if item.kind == "canopus" && !item.face_file.is_empty() {
+        item.face_file.as_str()
+    } else {
+        item.file.as_str()
+    };
     for base in ROOTS {
-        match http_get(&format!("{base}{}", item.file)) {
+        match http_get(&format!("{base}{download_file}")) {
             Ok(bytes) if !bytes.is_empty() => {
                 downloaded = Some(bytes);
                 break;
@@ -283,53 +299,155 @@ async fn perform_install(index: usize) {
             Err(error) => last_error = error,
         }
     }
+    let mut queued_face: Option<(String, u8)> = None;
     let result = match downloaded {
         None => Err(format!("下载失败：{last_error}")),
         Some(bytes) => {
+            if item.kind == "canopus" && (item.face_file.is_empty() || item.face_size == 0) {
+                with_state(|state| {
+                    state.busy = 0;
+                    state.message = "index.json 缺少该机型的 faceFile".to_string();
+                });
+                render_current().await;
+                return;
+            }
+            if item.kind == "canopus" && item.face_size > 0 && bytes.len() as u64 != item.face_size {
+                Err(format!(
+                    "安装表盘大小不匹配：{} != {}",
+                    bytes.len(),
+                    item.face_size
+                ))
+            } else {
             let description = format!(
                 "{} · {} · {} · {}",
                 item.version, item.version_code, item.kind, item.size
             );
-            let enqueue_result = if item.kind == "canopus" {
-                let task = queue::PackageInstallTask {
-                    name: item.name.clone(),
-                    description: Some(description),
-                    icon: None,
-                    device_addr: addr,
-                    res_type: queue::PackageType::Canopus,
-                    source: InstallSource::Bytes(bytes),
-                    watchface_id: None,
-                };
-                queue::enqueue_package(task).await
+            let (watchface_id, face_kind) = if item.kind == "canopus" {
+                (Some(ASTROLINK_FACE_ID.to_string()), 2u8)
+            } else if item.id == MANAGER_ID {
+                (Some(MANAGER_ID.to_string()), 1u8)
             } else {
-                let task = InstallTask {
-                    name: item.name.clone(),
-                    description: Some(description),
-                    icon: None,
-                    device_addr: addr,
-                    res_type: ResourceType::Watchface,
-                    source: InstallSource::Bytes(bytes),
-                    watchface_id: if item.id == MANAGER_ID {
-                        Some(MANAGER_ID.to_string())
-                    } else {
-                        None
-                    },
-                };
-                queue::enqueue_install(task).await
+                (None, 0u8)
             };
+            let task = InstallTask {
+                name: item.name.clone(),
+                description: Some(description),
+                icon: None,
+                device_addr: addr,
+                res_type: ResourceType::Watchface,
+                source: InstallSource::Bytes(bytes),
+                watchface_id: watchface_id.clone(),
+            };
+            let enqueue_result = queue::enqueue_install(task).await;
             match enqueue_result {
-                Ok(task_id) => Ok(format!("已加入安装队列：{task_id}")),
+                Ok(task_id) => {
+                    queued_face = watchface_id.map(|id| (id, face_kind));
+                    Ok(format!("已加入安装队列：{task_id}"))
+                }
                 Err(error) => Err(format!("入队失败：{error}")),
+            }
             }
         }
     };
 
     with_state(|state| {
         state.busy = 0;
-        state.message = match result {
-            Ok(message) => message,
-            Err(error) => error,
-        };
+        match result {
+            Ok(message) => {
+                state.message = message;
+                if let Some((face_id, face_kind)) = queued_face {
+                    state.progress = Some(0.0);
+                    state.progress_label = if face_kind == 2 {
+                        "等待安装 AstroLink 安装表盘".to_string()
+                    } else {
+                        "等待安装 Canopus 安装表盘".to_string()
+                    };
+                    state.pending_face_id = Some(face_id);
+                    state.pending_face_kind = face_kind;
+                }
+            }
+            Err(error) => {
+                state.message = error;
+                state.progress = None;
+                state.progress_label.clear();
+            }
+        }
+    });
+    render_current().await;
+}
+
+/// queue.task 的插件消息里，`progress` 可能出现在外层 JSON 或转义后的内层
+/// payload 字符串里，所以按文本扫数字比反序列化更稳妥。
+fn parse_progress(payload: &str) -> Option<f32> {
+    let bytes = payload.as_bytes();
+    let mut cursor = 0;
+    while let Some(rel) = payload[cursor..].find("progress") {
+        let mut i = cursor + rel + "progress".len();
+        while i < bytes.len() && matches!(bytes[i], b'\\' | b'"' | b' ') {
+            i += 1;
+        }
+        if i < bytes.len() && bytes[i] == b':' {
+            i += 1;
+            while i < bytes.len() && bytes[i] == b' ' {
+                i += 1;
+            }
+            let start = i;
+            while i < bytes.len()
+                && (bytes[i].is_ascii_digit()
+                    || matches!(bytes[i], b'.' | b'-' | b'+' | b'e' | b'E'))
+            {
+                i += 1;
+            }
+            if let Ok(value) = payload[start..i].parse::<f32>() {
+                if value.is_finite() {
+                    return Some(value.clamp(0.0, 1.0));
+                }
+            }
+        }
+        cursor += rel + "progress".len();
+    }
+    None
+}
+
+/// queue.task 成功表示安装表盘已经上传完。此时表盘已在手环上，切到它让
+/// 用户点 Run；v4 WIT 没有删除已安装 watchface 的接口，所以无法自动卸载。
+async fn after_install_success() {
+    let (addr, face_id, face_kind) = with_state(|state| {
+        (
+            state.device_addr.clone(),
+            state.pending_face_id.clone(),
+            state.pending_face_kind,
+        )
+    });
+    let Some(face_id) = face_id else { return; };
+    let mut final_message = String::new();
+    match watchface::get_watchface_list(addr.clone()).await {
+        Ok(list) if list.iter().any(|face| face.id == face_id) => {
+            match watchface::set_current_watchface(addr.clone(), face_id.clone()).await {
+                Ok(_) if face_kind == 2 => {
+                    final_message = "AstroLink 安装表盘已安装并已切换。请在表盘点「Run」；完成后请前往 Canopus 管理器启用并重启手环。".to_string();
+                }
+                Ok(_) => {
+                    final_message = "Canopus 安装表盘已安装并已切换，请在表盘点「Run」。".to_string();
+                }
+                Err(error) => {
+                    final_message = format!("安装成功，但切换安装表盘失败：{error}。请手动切换到安装表盘点「Run」。");
+                }
+            }
+        }
+        Ok(_) => {
+            final_message = "安装任务已成功，但表盘列表还未出现安装表盘，请刷新后查看。".to_string();
+        }
+        Err(error) => {
+            final_message = format!("安装任务已成功，但读取表盘列表失败：{error}。");
+        }
+    }
+    with_state(|state| {
+        state.progress = Some(1.0);
+        state.progress_label.clear();
+        state.message = final_message;
+        state.pending_face_id = None;
+        state.pending_face_kind = 0;
     });
     render_current().await;
 }
@@ -506,6 +624,30 @@ fn build_ui(state: &State, element_id: &str) {
         content.child(official_manager_card());
     }
 
+    if let Some(progress) = state.progress {
+        let pct = (progress.clamp(0.0, 1.0) * 100.0).round() as u32;
+        let label = if state.progress_label.is_empty() {
+            "安装表盘下载进度".to_string()
+        } else {
+            state.progress_label.clone()
+        };
+        let bar = Element::new(ElementType::Div, None)
+            .flex()
+            .flex_direction(FlexDirection::Column)
+            .gap(5)
+            .padding(10)
+            .radius(10)
+            .bg("#ffffff")
+            .width_full();
+        bar.child(text_element(&format!("{label}  {pct}%"), 11, "#172019"));
+        bar.child(
+            Element::new(ElementType::Progress, None)
+                .prop("value", &pct.to_string())
+                .width_full(),
+        );
+        content.child(bar);
+    }
+
     if !state.message.is_empty() {
         content.child(text_element(&state.message, 11, "#6FE3A6"));
     }
@@ -557,15 +699,36 @@ impl event::Guest for Component {
     async fn on_event(event_type: event::EventType, event_payload: String) -> String {
         if let event::EventType::PluginMessage = event_type {
             if event_payload.contains("queue.task") {
+                let watching = with_state(|state| state.pending_face_id.is_some());
+                if !watching {
+                    return String::new();
+                }
+                let progress = parse_progress(&event_payload);
+                let succeeded = event_payload.contains("succeeded");
+                let failed = event_payload.contains("failed")
+                    || event_payload.contains("canceled");
                 with_state(|state| {
-                    for key in ["succeeded", "failed", "canceled", "running", "pending"] {
-                        if event_payload.contains(&format!("\"status\":\"{key}\"")) {
-                            state.message = format!("队列状态：{key}");
-                            break;
-                        }
+                    if let Some(progress) = progress {
+                        state.progress = Some(progress);
+                    }
+                    if failed {
+                        state.message = "安装表盘失败，请重试".to_string();
+                        state.progress = None;
+                        state.progress_label.clear();
+                        state.pending_face_id = None;
+                        state.pending_face_kind = 0;
+                    } else if !succeeded && state.progress.is_some() {
+                        state.message = format!(
+                            "正在安装表盘：{}%",
+                            (state.progress.unwrap_or(0.0) * 100.0).round() as u32
+                        );
                     }
                 });
-                render_current().await;
+                if succeeded {
+                    after_install_success().await;
+                } else {
+                    render_current().await;
+                }
             }
         }
         String::new()
