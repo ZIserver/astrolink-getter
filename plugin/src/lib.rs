@@ -27,7 +27,7 @@ const ROOTS: [&str; 5] = [
 const OFFICIAL_MANAGER_URL: &str =
     "https://abox.run/open?source=resv2&id=canopus_manager&provider=OfficialV2";
 const MANAGER_ID: &str = "canopus_manager";
-const UA: &str = "Canopus-AstroLink-Getter/0.1.5";
+const UA: &str = "Canopus-AstroLink-Getter/0.1.6";
 
 #[derive(Clone, Copy, PartialEq, Eq, Default)]
 enum Model {
@@ -286,23 +286,38 @@ async fn perform_install(index: usize) {
     let result = match downloaded {
         None => Err(format!("下载失败：{last_error}")),
         Some(bytes) => {
-            let task = InstallTask {
-                name: item.name.clone(),
-                description: Some(format!(
-                    "{} · {} · {} · {}",
-                    item.version, item.version_code, item.kind, item.size
-                )),
-                icon: None,
-                device_addr: addr,
-                res_type: ResourceType::Watchface,
-                source: InstallSource::Bytes(bytes),
-                watchface_id: if item.id == MANAGER_ID {
-                    Some(MANAGER_ID.to_string())
-                } else {
-                    None
-                },
+            let description = format!(
+                "{} · {} · {} · {}",
+                item.version, item.version_code, item.kind, item.size
+            );
+            let enqueue_result = if item.kind == "canopus" {
+                let task = queue::PackageInstallTask {
+                    name: item.name.clone(),
+                    description: Some(description),
+                    icon: None,
+                    device_addr: addr,
+                    res_type: queue::PackageType::Canopus,
+                    source: InstallSource::Bytes(bytes),
+                    watchface_id: None,
+                };
+                queue::enqueue_package(task).await
+            } else {
+                let task = InstallTask {
+                    name: item.name.clone(),
+                    description: Some(description),
+                    icon: None,
+                    device_addr: addr,
+                    res_type: ResourceType::Watchface,
+                    source: InstallSource::Bytes(bytes),
+                    watchface_id: if item.id == MANAGER_ID {
+                        Some(MANAGER_ID.to_string())
+                    } else {
+                        None
+                    },
+                };
+                queue::enqueue_install(task).await
             };
-            match queue::enqueue_install(task).await {
+            match enqueue_result {
                 Ok(task_id) => Ok(format!("已加入安装队列：{task_id}")),
                 Err(error) => Err(format!("入队失败：{error}")),
             }
