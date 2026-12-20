@@ -11,7 +11,7 @@ wit_bindgen::generate!({
 
 use std::sync::Mutex;
 
-use astrobox::psys_host_v4::{device, dialog, queue, transport, watchface};
+use astrobox::psys_host_v4::{device, dialog, queue, timer, transport, watchface};
 use astrobox::psys_host_v4::queue::{InstallSource, InstallTask, ResourceType};
 use astrobox::psys_host_v4::ui::{self, Element, ElementType, FlexDirection};
 use exports::astrobox::psys_plugin_v4::{event, lifecycle};
@@ -28,7 +28,7 @@ const OFFICIAL_MANAGER_URL: &str =
     "https://abox.run/open?source=resv2&id=canopus_manager&provider=OfficialV2";
 const MANAGER_ID: &str = "canopus_manager";
 const ASTROLINK_FACE_ID: &str = "astrolink115";
-const UA: &str = "Canopus-AstroLink-Getter/0.1.7";
+const UA: &str = "Canopus-AstroLink-Getter/0.1.8";
 
 #[derive(Clone, Copy, PartialEq, Eq, Default)]
 enum Model {
@@ -420,7 +420,7 @@ async fn after_install_success() {
         )
     });
     let Some(face_id) = face_id else { return; };
-    let mut final_message = String::new();
+    let final_message: String;
     match watchface::get_watchface_list(addr.clone()).await {
         Ok(list) if list.iter().any(|face| face.id == face_id) => {
             match watchface::set_current_watchface(addr.clone(), face_id.clone()).await {
@@ -678,6 +678,9 @@ struct Component;
 impl lifecycle::Guest for Component {
     async fn on_load() {
         refresh().await;
+        // on_load may run just before the host's connected-device list catches up;
+        // poll until the device appears instead of requiring a manual reopen.
+        timer::set_interval(1000, "astrolink-refresh");
         let addr = with_state(|state| state.device_addr.clone());
         if !addr.is_empty() {
             wit_bindgen::spawn(async move {
@@ -697,6 +700,18 @@ impl lifecycle::Guest for Component {
 
 impl event::Guest for Component {
     async fn on_event(event_type: event::EventType, event_payload: String) -> String {
+        if let event::EventType::Timer = event_type {
+            if event_payload.contains("astrolink-refresh") {
+                let waiting = with_state(|state| {
+                    state.device_addr.is_empty() || state.model == Model::Unknown
+                });
+                if waiting {
+                    refresh().await;
+                    render_current().await;
+                }
+            }
+            return String::new();
+        }
         if let event::EventType::PluginMessage = event_type {
             if event_payload.contains("queue.task") {
                 let watching = with_state(|state| state.pending_face_id.is_some());

@@ -1,7 +1,7 @@
 {
   "name": "Canopus(魔改版)",
   "icon": "icon.png",
-  "version": "0.1.7",
+  "version": "0.1.8",
   "description": "自动识别机型获取 AstroLink 安装表盘，安装后提示前往 Canopus 管理器启用。",
   "author": "Canopus",
   "website": "https://github.com/ZIserver/astrolink-getter",
