@@ -29,7 +29,7 @@ const OFFICIAL_MANAGER_URL: &str =
     "https://abox.run/open?source=resv2&id=canopus_manager&provider=OfficialV2";
 const MANAGER_ID: &str = "canopus_manager";
 const ASTROLINK_FACE_ID: &str = "astrolink115";
-const UA: &str = "AstroLink-Companion/0.1.13";
+const UA: &str = "AstroLink-Companion/0.1.14";
 const PROGRESS_EVENT: &str = "astrolink.getter.progress";
 
 #[derive(Clone, Copy, PartialEq, Eq, Default)]
