@@ -1,8 +1,8 @@
 {
-  "name": "Canopus(魔改版)",
+  "name": "环间交流配套插件",
   "icon": "icon.png",
-  "version": "0.1.9",
-  "description": "自动识别机型获取 AstroLink 安装表盘，安装后提示前往 Canopus 管理器启用。",
+  "version": "0.1.10",
+  "description": "自动识别手环与固件，获取对应的 AstroLink 安装表盘。",
   "author": "Canopus",
   "website": "https://github.com/ZIserver/astrolink-getter",
   "entry": "plugin.wasm",

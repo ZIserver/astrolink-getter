@@ -15,6 +15,7 @@ use astrobox::psys_host_v4::{device, dialog, queue, timer, transport, watchface}
 use astrobox::psys_host_v4::queue::{InstallSource, InstallTask, ResourceType};
 use astrobox::psys_host_v4::ui::{self, Element, ElementType, FlexDirection};
 use exports::astrobox::psys_plugin_v4::{event, lifecycle};
+use sha2::{Digest, Sha256};
 use waki::{Client, Method};
 
 const ROOTS: [&str; 5] = [
@@ -28,7 +29,7 @@ const OFFICIAL_MANAGER_URL: &str =
     "https://abox.run/open?source=resv2&id=canopus_manager&provider=OfficialV2";
 const MANAGER_ID: &str = "canopus_manager";
 const ASTROLINK_FACE_ID: &str = "astrolink115";
-const UA: &str = "Canopus-AstroLink-Getter/0.1.9";
+const UA: &str = "AstroLink-Companion/0.1.10";
 
 #[derive(Clone, Copy, PartialEq, Eq, Default)]
 enum Model {
@@ -129,6 +130,7 @@ struct FaceVariant {
     firmware: String,
     file: String,
     size: u64,
+    sha256: String,
 }
 
 #[derive(Clone)]
@@ -141,6 +143,7 @@ struct Item {
     version_code: u64,
     file: String,
     size: u64,
+    sha256: String,
     faces: Vec<FaceVariant>,
     models: Vec<String>,
 }
@@ -162,14 +165,25 @@ struct State {
     device_addr: String,
     model: Model,
     firmware: String,
-    manager_installed: Option<bool>,
     message: String,
     busy: usize,
+    installing: bool,
     progress: Option<f32>,
     progress_label: String,
     pending_face_id: Option<String>,
     pending_face_kind: u8,
+    pending_task_id: Option<String>,
+    early_task_events: Vec<TaskEvent>,
+    timer_ticks: u32,
     loaded: bool,
+}
+
+#[derive(Clone)]
+struct TaskEvent {
+    task_id: String,
+    status: String,
+    progress: Option<f32>,
+    error_detail: Option<String>,
 }
 
 static STATE: Mutex<Option<State>> = Mutex::new(None);
@@ -192,6 +206,16 @@ fn http_get(url: &str) -> Result<Vec<u8>, String> {
         return Err(format!("HTTP {status}"));
     }
     response.body().map_err(|error| format!("读取响应失败：{error}"))
+}
+
+fn sha256_hex(bytes: &[u8]) -> String {
+    let digest = Sha256::digest(bytes);
+    let mut out = String::with_capacity(digest.len() * 2);
+    for byte in digest {
+        use std::fmt::Write;
+        let _ = write!(&mut out, "{byte:02x}");
+    }
+    out
 }
 
 fn parse_index(bytes: &[u8]) -> Result<Vec<Item>, String> {
@@ -231,6 +255,7 @@ fn parse_index(bytes: &[u8]) -> Result<Vec<Item>, String> {
                             firmware,
                             file,
                             size: face.get("size").and_then(|v| v.as_u64()).unwrap_or(0),
+                            sha256: face.get("sha256").and_then(|v| v.as_str()).unwrap_or("").to_ascii_lowercase(),
                         })
                     })
                     .collect()
@@ -245,6 +270,7 @@ fn parse_index(bytes: &[u8]) -> Result<Vec<Item>, String> {
             version_code: item.get("versionCode").and_then(|v| v.as_u64()).unwrap_or(0),
             file: text("file"),
             size: item.get("size").and_then(|v| v.as_u64()).unwrap_or(0),
+            sha256: text("sha256").to_ascii_lowercase(),
             faces,
             models,
         });
@@ -282,14 +308,21 @@ async fn refresh() {
     with_state(|state| {
         if let Some(items) = fetched {
             state.items = items;
-            state.message.clear();
+            if state.message.starts_with("拉取在线源失败") || state.message.starts_with("index.json") {
+                state.message.clear();
+            }
         } else if state.items.is_empty() {
             state.message = format!("拉取在线源失败：{error}");
         }
+        let same_device = state.device_addr == device_addr;
         state.device_name = device_name;
-        state.device_addr = device_addr;
-        state.model = model;
-        state.manager_installed = None;
+        state.device_addr = device_addr.clone();
+        if !same_device || device_addr.is_empty() {
+            state.firmware.clear();
+            state.model = model;
+        } else if state.model == Model::Unknown {
+            state.model = model;
+        }
         state.loaded = true;
     });
 }
@@ -357,7 +390,7 @@ async fn perform_install(index: usize) {
             Err(error) => last_error = error,
         }
     }
-    let mut queued_face: Option<(String, u8)> = None;
+    let mut queued_face: Option<(String, String, u8)> = None;
     let result = match downloaded {
         None => Err(format!("下载失败：{last_error}")),
         Some(bytes) => {
@@ -374,6 +407,19 @@ async fn perform_install(index: usize) {
                     render_current().await;
                     return;
                 }
+            }
+            let expected_sha = if let Some(face) = &selected_face {
+                face.sha256.as_str()
+            } else {
+                item.sha256.as_str()
+            };
+            if !expected_sha.is_empty() && sha256_hex(&bytes) != expected_sha {
+                with_state(|state| {
+                    state.busy = 0;
+                    state.message = "安装表盘校验失败，请重试".to_string();
+                });
+                render_current().await;
+                return;
             }
             if item.kind == "canopus" && selected_face.is_none() {
                 Err(format!(
@@ -404,8 +450,8 @@ async fn perform_install(index: usize) {
             let enqueue_result = queue::enqueue_install(task).await;
             match enqueue_result {
                 Ok(task_id) => {
-                    queued_face = watchface_id.map(|id| (id, face_kind));
-                    Ok(format!("已加入安装队列：{task_id}"))
+                    queued_face = watchface_id.map(|id| (id, task_id, face_kind));
+                    Ok("已加入安装队列，等待安装…".to_string())
                 }
                 Err(error) => Err(format!("入队失败：{error}")),
             }
@@ -418,7 +464,7 @@ async fn perform_install(index: usize) {
         match result {
             Ok(message) => {
                 state.message = message;
-                if let Some((face_id, face_kind)) = queued_face {
+                if let Some((face_id, task_id, face_kind)) = queued_face {
                     state.progress = Some(0.0);
                     state.progress_label = if face_kind == 2 {
                         "等待安装 AstroLink 安装表盘".to_string()
@@ -427,6 +473,7 @@ async fn perform_install(index: usize) {
                     };
                     state.pending_face_id = Some(face_id);
                     state.pending_face_kind = face_kind;
+                    state.pending_task_id = Some(task_id);
                 }
             }
             Err(error) => {
@@ -436,40 +483,99 @@ async fn perform_install(index: usize) {
             }
         }
     });
+    let early_events = with_state(|state| {
+        if state.pending_task_id.is_some() {
+            std::mem::take(&mut state.early_task_events)
+        } else {
+            Vec::new()
+        }
+    });
     render_current().await;
+    for event in early_events {
+        handle_task_event(event).await;
+    }
 }
 
-/// queue.task 的插件消息里，`progress` 可能出现在外层 JSON 或转义后的内层
-/// payload 字符串里，所以按文本扫数字比反序列化更稳妥。
-fn parse_progress(payload: &str) -> Option<f32> {
-    let bytes = payload.as_bytes();
-    let mut cursor = 0;
-    while let Some(rel) = payload[cursor..].find("progress") {
-        let mut i = cursor + rel + "progress".len();
-        while i < bytes.len() && matches!(bytes[i], b'\\' | b'"' | b' ') {
-            i += 1;
-        }
-        if i < bytes.len() && bytes[i] == b':' {
-            i += 1;
-            while i < bytes.len() && bytes[i] == b' ' {
-                i += 1;
-            }
-            let start = i;
-            while i < bytes.len()
-                && (bytes[i].is_ascii_digit()
-                    || matches!(bytes[i], b'.' | b'-' | b'+' | b'e' | b'E'))
-            {
-                i += 1;
-            }
-            if let Ok(value) = payload[start..i].parse::<f32>() {
-                if value.is_finite() {
-                    return Some(value.clamp(0.0, 1.0));
-                }
-            }
-        }
-        cursor += rel + "progress".len();
+/// Host plugin-message wrapper around the frontend's `queue.task` payload:
+/// {"host":true,"eventName":"queue.task","payload":"{taskId,status,progress,...}"}.
+fn parse_queue_event(payload: &str) -> Option<TaskEvent> {
+    if payload.len() > 8192 {
+        return None;
     }
-    None
+    let outer: serde_json::Value = serde_json::from_str(payload).ok()?;
+    if outer.get("host").and_then(|v| v.as_bool()) != Some(true)
+        || outer.get("eventName").and_then(|v| v.as_str()) != Some("queue.task")
+    {
+        return None;
+    }
+    let inner: serde_json::Value =
+        serde_json::from_str(outer.get("payload")?.as_str()?).ok()?;
+    Some(TaskEvent {
+        task_id: inner.get("taskId")?.as_str()?.to_string(),
+        status: inner.get("status")?.as_str()?.to_string(),
+        progress: inner
+            .get("progress")
+            .and_then(|v| v.as_f64())
+            .filter(|v| v.is_finite())
+            .map(|v| (v as f32).clamp(0.0, 1.0)),
+        error_detail: inner
+            .get("errorDetail")
+            .and_then(|v| v.as_str())
+            .filter(|v| !v.is_empty())
+            .map(String::from),
+    })
+}
+
+async fn handle_task_event(event: TaskEvent) {
+    let (matched, succeeded) = with_state(|state| {
+        if state.pending_task_id.as_deref() != Some(event.task_id.as_str()) {
+            return (false, false);
+        }
+        if let Some(progress) = event.progress {
+            state.progress = Some(progress);
+        }
+        match event.status.as_str() {
+            "pending" => {
+                state.progress = Some(0.0);
+                state.message = "等待 AstroBox 开始安装…".to_string();
+            }
+            "waiting_device" => {
+                state.message = "等待手环重新连接…".to_string();
+            }
+            "running" => {
+                state.message.clear();
+            }
+            "succeeded" => {
+                state.progress = Some(1.0);
+                state.progress_label = "安装完成".to_string();
+                return (true, true);
+            }
+            "failed" | "canceled" => {
+                state.message = if event.status == "canceled" {
+                    "安装已取消".to_string()
+                } else if let Some(detail) = event.error_detail {
+                    format!("安装失败：{detail}")
+                } else {
+                    "安装失败，请重试".to_string()
+                };
+                state.progress = None;
+                state.progress_label.clear();
+                state.pending_face_id = None;
+                state.pending_task_id = None;
+                state.pending_face_kind = 0;
+            }
+            _ => {}
+        }
+        (true, false)
+    });
+    if !matched {
+        return;
+    }
+    if succeeded {
+        after_install_success().await;
+    } else {
+        render_current().await;
+    }
 }
 
 /// queue.task 成功表示安装表盘已经上传完。此时表盘已在手环上，切到它让
@@ -488,34 +594,52 @@ async fn after_install_success() {
         Ok(list) if list.iter().any(|face| face.id == face_id) => {
             match watchface::set_current_watchface(addr.clone(), face_id.clone()).await {
                 Ok(_) if face_kind == 2 => {
-                    final_message = "AstroLink 安装表盘已安装并已切换。请在表盘点「Run」；完成后请前往 Canopus 管理器启用并重启手环。".to_string();
+                    final_message = "已切换到安装表盘，请在表盘运行「Run」；完成后到 Canopus 管理器启用并重启。".to_string();
                 }
                 Ok(_) => {
-                    final_message = "Canopus 安装表盘已安装并已切换，请在表盘点「Run」。".to_string();
+                    final_message = "已切换到 Canopus 安装表盘，请在表盘运行「Run」。".to_string();
                 }
                 Err(error) => {
-                    final_message = format!("安装成功，但切换安装表盘失败：{error}。请手动切换到安装表盘点「Run」。");
+                    final_message = format!("安装成功，但切换表盘失败：{error}。请手动切换到安装表盘运行。");
                 }
             }
         }
         Ok(_) => {
-            final_message = "安装任务已成功，但表盘列表还未出现安装表盘，请刷新后查看。".to_string();
+            final_message = "安装成功，但表盘列表暂未出现安装表盘，请稍后刷新。".to_string();
         }
         Err(error) => {
-            final_message = format!("安装任务已成功，但读取表盘列表失败：{error}。");
+            final_message = format!("安装成功，但读取表盘列表失败：{error}。");
         }
     }
     with_state(|state| {
         state.progress = Some(1.0);
-        state.progress_label.clear();
+        state.progress_label = "安装完成".to_string();
         state.message = final_message;
         state.pending_face_id = None;
         state.pending_face_kind = 0;
+        state.pending_task_id = None;
     });
     render_current().await;
 }
 
 async fn install(index: usize) {
+    let occupied = with_state(|state| {
+        let occupied = state.installing || state.busy != 0 || state.pending_task_id.is_some();
+        if !occupied {
+            state.installing = true;
+        }
+        occupied
+    });
+    if occupied {
+        with_state(|state| state.message = "已有安装任务正在进行，请稍候".to_string());
+        render_current().await;
+        return;
+    }
+    install_inner(index).await;
+    with_state(|state| state.installing = false);
+}
+
+async fn install_inner(index: usize) {
     let (item, addr, model) = with_state(|state| {
         let item = state.items.get(index).cloned();
         (item, state.device_addr.clone(), state.model)
@@ -537,7 +661,7 @@ async fn install(index: usize) {
             Ok(list) if list.iter().any(|face| face.id == MANAGER_ID) => {}
             Ok(_) if model == Model::Band9 => {
                 with_state(|state| {
-                    state.message = "未安装 Canopus 安装表盘，正在自动下载魔改版…".to_string()
+                    state.message = "未安装 Canopus 管理器，正在自动获取…".to_string()
                 });
                 let manager_index = with_state(|state| {
                     state.items.iter().position(|candidate| candidate.id == MANAGER_ID)
@@ -545,7 +669,7 @@ async fn install(index: usize) {
                 if let Some(manager_index) = manager_index {
                     perform_install(manager_index).await;
                 } else {
-                    with_state(|state| state.message = "在线源缺少 Canopus 安装表盘".to_string());
+                    with_state(|state| state.message = "在线源缺少 Canopus 管理器".to_string());
                     render_current().await;
                 }
                 return;
@@ -553,13 +677,13 @@ async fn install(index: usize) {
             Ok(_) => {
                 dialog::open_url(OFFICIAL_MANAGER_URL);
                 with_state(|state| {
-                    state.message = "未安装 Canopus 安装表盘，已打开官方安装页面".to_string()
+                    state.message = "未安装 Canopus 管理器，已打开官方安装页".to_string()
                 });
                 render_current().await;
                 return;
             }
             Err(error) => {
-                with_state(|state| state.message = format!("检查已安装表盘失败：{error}"));
+                with_state(|state| state.message = format!("读取表盘列表失败：{error}"));
                 render_current().await;
                 return;
             }
@@ -591,19 +715,15 @@ fn card(index: usize, item: &Item, busy: bool) -> Element {
         .gap(8)
         .width_full();
     top.child(text_element(&item.name, 14, "#172019").flex_grow(1.0));
-    top.child(text_element(&format!("v{} · {}", item.version, item.version_code), 10, "#707b73"));
+    top.child(text_element(&format!("v{}", item.version), 10, "#707b73"));
     card.child(top);
     card.child(text_element(&item.description, 11, "#6a776e"));
     let bottom = Element::new(ElementType::Div, None)
         .flex()
         .flex_direction(FlexDirection::Row)
         .width_full();
-    bottom.child(text_element(
-        &format!("{} · {} B", item.kind, item.size),
-        10,
-        "#87938a",
-    ).flex_grow(1.0));
-    let label = if busy { "下载中…" } else { "获取" };
+    bottom.child(text_element("安装表盘", 10, "#87938a").flex_grow(1.0));
+    let label = if busy { "处理中…" } else { "安装" };
     bottom.child(
         Element::new(ElementType::Button, Some(label))
             .on(ui::Event::Click, &format!("get:{index}"))
@@ -627,13 +747,13 @@ fn official_manager_card() -> Element {
         .bg("#ffffff")
         .width_full();
     card.child(text_element("Canopus 模块管理器（官方）", 14, "#172019"));
-    card.child(text_element("非小米手环 9 系列请先安装官方 Canopus 安装表盘。", 11, "#6a776e"));
+    card.child(text_element("手环 9 以外机型，需先安装官方管理器。", 11, "#6a776e"));
 
     let bottom = Element::new(ElementType::Div, None)
         .flex()
         .flex_direction(FlexDirection::Row)
         .width_full();
-    bottom.child(text_element("watchface · 官方源", 10, "#87938a").flex_grow(1.0));
+    bottom.child(text_element("官方安装表盘", 10, "#87938a").flex_grow(1.0));
     bottom.child(
         Element::new(ElementType::Button, Some("前往安装"))
             .on(ui::Event::Click, "open:official_manager")
@@ -665,28 +785,28 @@ fn build_ui(state: &State, element_id: &str) {
         .flex()
         .flex_direction(FlexDirection::Row)
         .width_full();
-    head.child(text_element("在线获取", 18, "#F5F7F5").flex_grow(1.0));
-    head.child(text_element("AstroBox 插件", 10, "#9AA69E"));
+    head.child(text_element("环间交流配套插件", 18, "#F5F7F5").flex_grow(1.0));
     content.child(head);
 
     let online = if state.device_addr.is_empty() {
         format!("● {}", state.device_name)
+    } else if state.model == Model::Unknown {
+        format!("● 已连接 · {}", state.device_name)
     } else if !state.firmware.is_empty() {
-        format!(
-            "● 已连接 {} · {} · 固件 {}",
-            state.device_name,
-            state.model.label(),
-            state.firmware
-        )
+        format!("● {} · 固件 {}", state.model.label(), state.firmware)
     } else {
-        format!("● 已连接 {} · {}", state.device_name, state.model.label())
+        format!("● {} · 已连接", state.model.label())
     };
     content.child(text_element(&online, 11, "#96A89D"));
 
     let mut shown = 0usize;
     for (index, item) in state.items.iter().enumerate() {
         if item.matches(state.model) {
-            content.child(card(index, item, state.busy == index + 1));
+            content.child(card(
+                index,
+                item,
+                state.busy == index + 1 || state.installing || state.pending_task_id.is_some(),
+            ));
             shown += 1;
         }
     }
@@ -697,7 +817,7 @@ fn build_ui(state: &State, element_id: &str) {
     if let Some(progress) = state.progress {
         let pct = (progress.clamp(0.0, 1.0) * 100.0).round() as u32;
         let label = if state.progress_label.is_empty() {
-            "安装表盘下载进度".to_string()
+            "安装进度".to_string()
         } else {
             state.progress_label.clone()
         };
@@ -722,15 +842,10 @@ fn build_ui(state: &State, element_id: &str) {
         content.child(text_element(&state.message, 11, "#6FE3A6"));
     }
     if state.loaded && shown == 0 && state.model == Model::Unknown {
-        content.child(text_element("无法识别机型：设备名中需要包含 9 / 9 Pro / 10 / 10 Pro / 11。", 11, "#98A69C"));
+        content.child(text_element("暂未识别到机型，请确认手环已连接后重试。", 11, "#98A69C"));
     } else if state.loaded && shown == 0 && state.message.is_empty() {
         content.child(text_element("当前机型没有可用资源", 11, "#98A69C"));
     }
-    content.child(text_element(
-        "源：ZIserver/astrolink-getter/index.json · Canopus 魔改",
-        10,
-        "#98A69C",
-    ));
 
     root.child(content);
     ui::render(element_id, root);
@@ -774,7 +889,7 @@ impl lifecycle::Guest for Component {
         if !addr.is_empty() {
             wit_bindgen::spawn(async move { probe_device_identity().await; });
         }
-        println!("AstroLink 获取器已加载");
+        println!("环间交流配套插件已加载");
     }
 }
 
@@ -783,12 +898,12 @@ impl event::Guest for Component {
         if let event::EventType::Timer = event_type {
             if event_payload.contains("astrolink-refresh") {
                 let (waiting, need_probe) = with_state(|state| {
-                    (
-                        state.device_addr.is_empty()
-                            || state.model == Model::Unknown
-                            || state.firmware.is_empty(),
-                        !state.device_addr.is_empty() && state.firmware.is_empty(),
-                    )
+                    state.timer_ticks = state.timer_ticks.wrapping_add(1);
+                    let need_probe = !state.device_addr.is_empty()
+                        && state.firmware.is_empty()
+                        && state.timer_ticks % 3 == 0;
+                    let waiting = state.device_addr.is_empty() || state.model == Model::Unknown;
+                    (waiting, need_probe)
                 });
                 if waiting {
                     refresh().await;
@@ -796,43 +911,29 @@ impl event::Guest for Component {
                 if need_probe {
                     probe_device_identity().await;
                 }
-                if waiting {
+                if waiting && !need_probe {
                     render_current().await;
                 }
             }
             return String::new();
         }
         if let event::EventType::PluginMessage = event_type {
-            if event_payload.contains("queue.task") {
-                let watching = with_state(|state| state.pending_face_id.is_some());
-                if !watching {
-                    return String::new();
-                }
-                let progress = parse_progress(&event_payload);
-                let succeeded = event_payload.contains("succeeded");
-                let failed = event_payload.contains("failed")
-                    || event_payload.contains("canceled");
-                with_state(|state| {
-                    if let Some(progress) = progress {
-                        state.progress = Some(progress);
-                    }
-                    if failed {
-                        state.message = "安装表盘失败，请重试".to_string();
-                        state.progress = None;
-                        state.progress_label.clear();
-                        state.pending_face_id = None;
-                        state.pending_face_kind = 0;
-                    } else if !succeeded && state.progress.is_some() {
-                        state.message = format!(
-                            "正在安装表盘：{}%",
-                            (state.progress.unwrap_or(0.0) * 100.0).round() as u32
-                        );
+            if let Some(task_event) = parse_queue_event(&event_payload) {
+                let action = with_state(|state| {
+                    if state.pending_task_id.is_some() {
+                        1
+                    } else if state.installing || state.busy != 0 {
+                        if state.early_task_events.len() == 8 {
+                            state.early_task_events.remove(0);
+                        }
+                        state.early_task_events.push(task_event.clone());
+                        0
+                    } else {
+                        -1
                     }
                 });
-                if succeeded {
-                    after_install_success().await;
-                } else {
-                    render_current().await;
+                if action == 1 {
+                    handle_task_event(task_event).await;
                 }
             }
         }
@@ -851,7 +952,7 @@ impl event::Guest for Component {
             });
         } else if event_id == "open:official_manager" {
             dialog::open_url(OFFICIAL_MANAGER_URL);
-            with_state(|state| state.message = "已打开官方 Canopus 安装页面".to_string());
+            with_state(|state| state.message = "已打开官方下载页".to_string());
             render_current().await;
         } else if let Some(rest) = event_id.strip_prefix("get:") {
             if let Ok(index) = rest.parse::<usize>() {
@@ -871,9 +972,9 @@ impl event::Guest for Component {
     async fn on_card_render(card_id: String) {
         let text = with_state(|state| {
             if state.items.is_empty() {
-                "AstroLink 获取器".to_string()
+                "环间交流配套插件".to_string()
             } else {
-                format!("{} 项在线资源", state.items.iter().filter(|item| item.matches(state.model)).count())
+                format!("{} 项可用", state.items.iter().filter(|item| item.matches(state.model)).count())
             }
         });
         ui::render_to_text_card(&card_id, &text);

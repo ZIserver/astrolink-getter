@@ -1,4 +1,4 @@
-# AstroLink 获取器（AstroBox API Level 4 插件）
+# 环间交流配套插件（AstroBox API Level 4）
 
 V5 卡片版 UI（透明底），在线读取 Canopus 自建源，下载并安装 Canopus 魔改的模块管理器与环上交流魔改的 AstroLink。
 
