@@ -1,6 +1,6 @@
 # 环间交流配套插件（AstroBox API Level 4）
 
-V5 卡片版 UI（透明底），在线读取 Canopus 自建源，下载并安装 Canopus 魔改的模块管理器与环上交流魔改的 AstroLink。
+Apple × Vercel 风格深色 UI，在线读取自建源，下载并通过 `mass.send` 直接安装 Canopus 魔改的模块管理器与环上交流魔改的 AstroLink。
 
 ## 数据源
 
@@ -10,10 +10,10 @@ V5 卡片版 UI（透明底），在线读取 Canopus 自建源，下载并安�
 ## 使用
 
 1. AstroBox 连接手环。
-2. 打开插件 → on_load 拉 index.json → 显示两项资源。
-3. 点「获取」→ waki 下载 `.face` → `queue.enqueue-install`（watchface）→ 队列里查看进度。
+2. 打开插件 → 检测到设备后读取 index.json → 显示匹配的安装表盘。
+3. 点「安装」→ waki 下载并校验 `.face` → `mass.send` 直接写入，显式传入 `watchface_id`（`canopus_manager` / `astrolink115`），进度由 MASS progress 事件更新。
 
-权限：`device`、`queue`。
+权限：`device`、`watchface`、`request`、`mass`。
 
 ## 构建
 

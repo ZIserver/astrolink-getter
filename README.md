@@ -31,8 +31,8 @@ AstroBox 插件 **环间交流配套插件** 的自建数据源。
 
 - 点击 AstroLink：先用 `watchface.get_watchface_list` 查 `id == "canopus_manager"` 的已安装表盘。
 - 没装、非 9 系列（9 Pro 不算 9 系列）→ 打开官方获取链接。
-- 没装、是 9 / NFC → 自动下载魔改 `Canopus 模块管理器` 并入队（watchface_id = `canopus_manager`），再退出本次下载。
-- 已装 → 下载匹配该机型的 AstroLink 包。
+- 没装、是 9 / NFC → 自动下载魔改 `Canopus 模块管理器`，直接通过 `mass.send` 写入（watchface_id = `canopus_manager`），再退出本次下载。
+- 已装 → 下载匹配该机型的 AstroLink 包，同样通过 `mass.send` 直接写入（watchface_id = `astrolink115`），不进入安装队列。
 
 ## Release
 

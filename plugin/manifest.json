@@ -1,7 +1,7 @@
 {
   "name": "环间交流配套插件",
   "icon": "icon.png",
-  "version": "0.1.12",
+  "version": "0.1.13",
   "description": "自动识别手环与固件，获取对应的 AstroLink 安装表盘。",
   "author": "Canopus",
   "website": "https://github.com/ZIserver/astrolink-getter",
@@ -12,7 +12,7 @@
     "device",
     "watchface",
     "request",
-    "queue"
+    "mass"
   ],
   "additional_files": []
 }

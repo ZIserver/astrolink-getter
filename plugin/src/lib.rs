@@ -1,7 +1,7 @@
 //! AstroLink 获取器 — AstroBox API Level 4 插件（Rust 组件）
 //!
-//! V5 UI: 白卡片、透明底。按设备机型匹配 AstroLink 版本；
-//! `canopus_manager` 仅对小米手环 9 / NFC 提供魔改安装表盘。
+//! 按设备机型与固件匹配安装表盘，并通过 mass 直接写入指定的 watchface id
+//! （`canopus_manager` / `astrolink115`），不进入安装队列。
 
 wit_bindgen::generate!({
     path: "wit",
@@ -11,8 +11,8 @@ wit_bindgen::generate!({
 
 use std::sync::Mutex;
 
-use astrobox::psys_host_v4::{device, dialog, queue, timer, transport, watchface};
-use astrobox::psys_host_v4::queue::{InstallSource, InstallTask, ResourceType};
+use astrobox::psys_host_v4::mass::{self, DataType, SendOptions};
+use astrobox::psys_host_v4::{device, dialog, timer, transport, watchface};
 use astrobox::psys_host_v4::ui::{self, Element, ElementType, FlexDirection};
 use exports::astrobox::psys_plugin_v4::{event, lifecycle};
 use sha2::{Digest, Sha256};
@@ -29,7 +29,8 @@ const OFFICIAL_MANAGER_URL: &str =
     "https://abox.run/open?source=resv2&id=canopus_manager&provider=OfficialV2";
 const MANAGER_ID: &str = "canopus_manager";
 const ASTROLINK_FACE_ID: &str = "astrolink115";
-const UA: &str = "AstroLink-Companion/0.1.12";
+const UA: &str = "AstroLink-Companion/0.1.13";
+const PROGRESS_EVENT: &str = "astrolink.getter.progress";
 
 #[derive(Clone, Copy, PartialEq, Eq, Default)]
 enum Model {
@@ -140,7 +141,6 @@ struct Item {
     kind: String,
     description: String,
     version: String,
-    version_code: u64,
     file: String,
     size: u64,
     sha256: String,
@@ -170,20 +170,8 @@ struct State {
     installing: bool,
     progress: Option<f32>,
     progress_label: String,
-    pending_face_id: Option<String>,
-    pending_face_kind: u8,
-    pending_task_id: Option<String>,
-    early_task_events: Vec<TaskEvent>,
     timer_ticks: u32,
     loaded: bool,
-}
-
-#[derive(Clone)]
-struct TaskEvent {
-    task_id: String,
-    status: String,
-    progress: Option<f32>,
-    error_detail: Option<String>,
 }
 
 static STATE: Mutex<Option<State>> = Mutex::new(None);
@@ -267,7 +255,6 @@ fn parse_index(bytes: &[u8]) -> Result<Vec<Item>, String> {
             kind: text("type"),
             description: text("description"),
             version: text("version"),
-            version_code: item.get("versionCode").and_then(|v| v.as_u64()).unwrap_or(0),
             file: text("file"),
             size: item.get("size").and_then(|v| v.as_u64()).unwrap_or(0),
             sha256: text("sha256").to_ascii_lowercase(),
@@ -344,6 +331,16 @@ async fn refresh() {
     });
 }
 
+async fn install_failed(message: String) {
+    with_state(|state| {
+        state.busy = 0;
+        state.progress = None;
+        state.progress_label.clear();
+        state.message = message;
+    });
+    render_current().await;
+}
+
 async fn perform_install(index: usize) {
     let (item, addr, firmware) = with_state(|state| {
         let Some(item) = state.items.get(index).cloned() else {
@@ -371,16 +368,24 @@ async fn perform_install(index: usize) {
         None
     };
     if item.kind == "canopus" && selected_face.is_none() {
-        with_state(|state| {
-            state.message = if firmware.is_empty() {
-                "正在读取手环固件版本，请稍后重试".to_string()
-            } else {
-                format!("暂无适配固件 {firmware} 的安装表盘")
-            };
-        });
-        render_current().await;
+        install_failed(if firmware.is_empty() {
+            "正在读取手环固件版本，请稍后重试".to_string()
+        } else {
+            format!("暂无适配固件 {firmware} 的安装表盘")
+        })
+        .await;
         return;
     }
+
+    // Explicit watchface ids are carried over MASS itself. The queue path drops
+    // the custom id and registers the face under its numeric internal id.
+    let (watchface_id, face_kind) = if item.kind == "canopus" {
+        (Some(ASTROLINK_FACE_ID.to_string()), 2u8)
+    } else if item.id == MANAGER_ID {
+        (Some(MANAGER_ID.to_string()), 1u8)
+    } else {
+        (None, 0u8)
+    };
 
     with_state(|state| {
         state.busy = index + 1;
@@ -390,13 +395,13 @@ async fn perform_install(index: usize) {
     });
     render_current().await;
 
-    let mut downloaded = None;
-    let mut last_error = String::new();
     let download_file = if let Some(face) = &selected_face {
         face.file.as_str()
     } else {
         item.file.as_str()
     };
+    let mut downloaded = None;
+    let mut last_error = String::new();
     for base in ROOTS {
         match http_get(&format!("{base}{download_file}")) {
             Ok(bytes) if !bytes.is_empty() => {
@@ -407,205 +412,97 @@ async fn perform_install(index: usize) {
             Err(error) => last_error = error,
         }
     }
-    let mut queued_face: Option<(String, String, u8)> = None;
-    let result = match downloaded {
-        None => Err(format!("下载失败：{last_error}")),
-        Some(bytes) => {
-            if let Some(face) = &selected_face {
-                if face.size > 0 && bytes.len() as u64 != face.size {
-                    with_state(|state| {
-                        state.busy = 0;
-                        state.message = format!(
-                            "安装表盘大小不匹配：{} != {}",
-                            bytes.len(),
-                            face.size
-                        );
-                    });
-                    render_current().await;
-                    return;
-                }
-            }
-            let expected_sha = if let Some(face) = &selected_face {
-                face.sha256.as_str()
-            } else {
-                item.sha256.as_str()
-            };
-            if !expected_sha.is_empty() && sha256_hex(&bytes) != expected_sha {
-                with_state(|state| {
-                    state.busy = 0;
-                    state.message = "安装表盘校验失败，请重试".to_string();
-                });
-                render_current().await;
-                return;
-            }
-            if item.kind == "canopus" && selected_face.is_none() {
-                Err(format!(
-                    "暂无适配固件 {} 的安装表盘",
-                    firmware
-                ))
-            } else {
-            let description = format!(
-                "{} · {} · {} · {}",
-                item.version, item.version_code, item.kind, item.size
-            );
-            let (watchface_id, face_kind) = if item.kind == "canopus" {
-                (Some(ASTROLINK_FACE_ID.to_string()), 2u8)
-            } else if item.id == MANAGER_ID {
-                (Some(MANAGER_ID.to_string()), 1u8)
-            } else {
-                (None, 0u8)
-            };
-            let task = InstallTask {
-                name: item.name.clone(),
-                description: Some(description),
-                icon: None,
-                device_addr: addr,
-                res_type: ResourceType::Watchface,
-                source: InstallSource::Bytes(bytes),
-                watchface_id: watchface_id.clone(),
-            };
-            let enqueue_result = queue::enqueue_install(task).await;
-            match enqueue_result {
-                Ok(task_id) => {
-                    queued_face = watchface_id.map(|id| (id, task_id, face_kind));
-                    Ok("已加入安装队列，等待安装…".to_string())
-                }
-                Err(error) => Err(format!("入队失败：{error}")),
-            }
-            }
-        }
+    let Some(bytes) = downloaded else {
+        install_failed(format!("下载失败：{last_error}")).await;
+        return;
+    };
+    let expected_size = selected_face.as_ref().map_or(item.size, |face| face.size);
+    if expected_size > 0 && bytes.len() as u64 != expected_size {
+        install_failed(format!(
+            "安装表盘大小不匹配：{} != {}",
+            bytes.len(),
+            expected_size
+        ))
+        .await;
+        return;
+    }
+    let expected_sha = if let Some(face) = &selected_face {
+        face.sha256.as_str()
+    } else {
+        item.sha256.as_str()
+    };
+    if !expected_sha.is_empty() && sha256_hex(&bytes) != expected_sha {
+        install_failed("安装表盘校验失败，请重试".to_string()).await;
+        return;
+    }
+    let Some(face_id) = watchface_id.clone() else {
+        install_failed("未知的安装表盘类型".to_string()).await;
+        return;
     };
 
     with_state(|state| {
-        state.busy = 0;
-        match result {
-            Ok(message) => {
-                state.message = message;
-                if let Some((face_id, task_id, face_kind)) = queued_face {
-                    state.progress = Some(0.0);
-                    state.progress_label = if face_kind == 2 {
-                        "等待安装 AstroLink 安装表盘".to_string()
-                    } else {
-                        "等待安装 Canopus 安装表盘".to_string()
-                    };
-                    state.pending_face_id = Some(face_id);
-                    state.pending_face_kind = face_kind;
-                    state.pending_task_id = Some(task_id);
-                }
-            }
-            Err(error) => {
-                state.message = error;
-                state.progress = None;
-                state.progress_label.clear();
-            }
-        }
-    });
-    let early_events = with_state(|state| {
-        if state.pending_task_id.is_some() {
-            std::mem::take(&mut state.early_task_events)
+        state.progress = Some(0.0);
+        state.progress_label = if face_kind == 2 {
+            "正在写入 AstroLink 安装表盘".to_string()
         } else {
-            Vec::new()
-        }
+            "正在写入 Canopus 安装表盘".to_string()
+        };
+        state.message.clear();
     });
     render_current().await;
-    for event in early_events {
-        handle_task_event(event).await;
+
+    let options = SendOptions {
+        watchface_id,
+        package_name: None,
+        progress_event: Some(PROGRESS_EVENT.to_string()),
+    };
+    match mass::send(
+        addr.clone(),
+        DataType::Watchface,
+        bytes,
+        options,
+    )
+    .await
+    {
+        Ok(()) => {
+            with_state(|state| {
+                state.busy = 0;
+                state.progress = Some(1.0);
+                state.progress_label = "安装完成".to_string();
+            });
+            after_install_success(addr, face_id, face_kind).await;
+        }
+        Err(error) => {
+            install_failed(format!("安装失败：{error}")).await;
+        }
     }
 }
 
-/// Host plugin-message wrapper around the frontend's `queue.task` payload:
-/// {"host":true,"eventName":"queue.task","payload":"{taskId,status,progress,...}"}.
-fn parse_queue_event(payload: &str) -> Option<TaskEvent> {
-    if payload.len() > 8192 {
+/// Host wrapper for the MASS progress event:
+/// {"host":true,"eventName":"astrolink.getter.progress","payload":"{\\"progress\\":0.42}"}.
+fn parse_progress_event(payload: &str) -> Option<f32> {
+    if payload.len() > 4096 {
         return None;
     }
     let outer: serde_json::Value = serde_json::from_str(payload).ok()?;
     if outer.get("host").and_then(|v| v.as_bool()) != Some(true)
-        || outer.get("eventName").and_then(|v| v.as_str()) != Some("queue.task")
+        || outer.get("eventName").and_then(|v| v.as_str()) != Some(PROGRESS_EVENT)
     {
         return None;
     }
     let inner: serde_json::Value =
         serde_json::from_str(outer.get("payload")?.as_str()?).ok()?;
-    Some(TaskEvent {
-        task_id: inner.get("taskId")?.as_str()?.to_string(),
-        status: inner.get("status")?.as_str()?.to_string(),
-        progress: inner
-            .get("progress")
-            .and_then(|v| v.as_f64())
-            .filter(|v| v.is_finite())
-            .map(|v| (v as f32).clamp(0.0, 1.0)),
-        error_detail: inner
-            .get("errorDetail")
-            .and_then(|v| v.as_str())
-            .filter(|v| !v.is_empty())
-            .map(String::from),
-    })
+    inner
+        .get("progress")
+        .and_then(|v| v.as_f64())
+        .filter(|v| v.is_finite())
+        .map(|v| (v as f32).clamp(0.0, 1.0))
 }
 
-async fn handle_task_event(event: TaskEvent) {
-    let (matched, succeeded) = with_state(|state| {
-        if state.pending_task_id.as_deref() != Some(event.task_id.as_str()) {
-            return (false, false);
-        }
-        if let Some(progress) = event.progress {
-            state.progress = Some(progress);
-        }
-        match event.status.as_str() {
-            "pending" => {
-                state.progress = Some(0.0);
-                state.message = "等待 AstroBox 开始安装…".to_string();
-            }
-            "waiting_device" => {
-                state.message = "等待手环重新连接…".to_string();
-            }
-            "running" => {
-                state.message.clear();
-            }
-            "succeeded" => {
-                state.progress = Some(1.0);
-                state.progress_label = "安装完成".to_string();
-                return (true, true);
-            }
-            "failed" | "canceled" => {
-                state.message = if event.status == "canceled" {
-                    "安装已取消".to_string()
-                } else if let Some(detail) = event.error_detail {
-                    format!("安装失败：{detail}")
-                } else {
-                    "安装失败，请重试".to_string()
-                };
-                state.progress = None;
-                state.progress_label.clear();
-                state.pending_face_id = None;
-                state.pending_task_id = None;
-                state.pending_face_kind = 0;
-            }
-            _ => {}
-        }
-        (true, false)
-    });
-    if !matched {
-        return;
-    }
-    if succeeded {
-        after_install_success().await;
-    } else {
-        render_current().await;
-    }
-}
-
-/// queue.task 成功表示安装表盘已经上传完。此时表盘已在手环上，切到它让
-/// 用户点 Run；v4 WIT 没有删除已安装 watchface 的接口，所以无法自动卸载。
-async fn after_install_success() {
-    let (addr, face_id, face_kind) = with_state(|state| {
-        (
-            state.device_addr.clone(),
-            state.pending_face_id.clone(),
-            state.pending_face_kind,
-        )
-    });
-    let Some(face_id) = face_id else { return; };
+/// MASS send returns only after the device acknowledged the watchface install.
+/// The face is now on the band; switch to it so the user can press Run. v4 WIT
+/// has no delete-watchface API, so the installer face cannot be auto removed.
+async fn after_install_success(addr: String, face_id: String, face_kind: u8) {
     let final_message: String;
     match watchface::get_watchface_list(addr.clone()).await {
         Ok(list) if list.iter().any(|face| face.id == face_id) => {
@@ -629,19 +526,17 @@ async fn after_install_success() {
         }
     }
     with_state(|state| {
+        state.busy = 0;
         state.progress = Some(1.0);
         state.progress_label = "安装完成".to_string();
         state.message = final_message;
-        state.pending_face_id = None;
-        state.pending_face_kind = 0;
-        state.pending_task_id = None;
     });
     render_current().await;
 }
 
 async fn install(index: usize) {
     let occupied = with_state(|state| {
-        let occupied = state.installing || state.busy != 0 || state.pending_task_id.is_some();
+        let occupied = state.installing || state.busy != 0;
         if !occupied {
             state.installing = true;
         }
@@ -654,6 +549,7 @@ async fn install(index: usize) {
     }
     install_inner(index).await;
     with_state(|state| state.installing = false);
+    render_current().await;
 }
 
 async fn install_inner(index: usize) {
@@ -1194,7 +1090,7 @@ fn build_ui(state: &State, element_id: &str) {
             content.child(card(
                 index,
                 item,
-                state.busy == index + 1 || state.installing || state.pending_task_id.is_some(),
+                state.busy == index + 1 || state.installing,
             ));
         }
     }
@@ -1273,22 +1169,17 @@ impl event::Guest for Component {
             return String::new();
         }
         if let event::EventType::PluginMessage = event_type {
-            if let Some(task_event) = parse_queue_event(&event_payload) {
-                let action = with_state(|state| {
-                    if state.pending_task_id.is_some() {
-                        1
-                    } else if state.installing || state.busy != 0 {
-                        if state.early_task_events.len() == 8 {
-                            state.early_task_events.remove(0);
-                        }
-                        state.early_task_events.push(task_event.clone());
-                        0
+            if let Some(progress) = parse_progress_event(&event_payload) {
+                let active = with_state(|state| {
+                    if state.installing && state.progress.is_some() {
+                        state.progress = Some(progress);
+                        true
                     } else {
-                        -1
+                        false
                     }
                 });
-                if action == 1 {
-                    handle_task_event(task_event).await;
+                if active {
+                    render_current().await;
                 }
             }
         }
