@@ -46,14 +46,14 @@
           "target": "xiaomi-band-9-3.1.32",
           "file": "downloads/xiaomi-band-9/astrolink-0.1.17-3.1.32.face",
           "size": 169452,
-          "sha256": "27752aa91dd73a4eb5af74cf4fa2205ada7425f0e6df10a85fcf22393a72a99c"
+          "sha256": "affb1f55ff92675ec5e2ec223868b931b963f2a669fe3d26d9ebcb2fee499115"
         },
         {
           "firmware": "3.1.35",
           "target": "xiaomi-band-9-3.1.35",
           "file": "downloads/xiaomi-band-9/astrolink-0.1.17-3.1.35.face",
           "size": 169460,
-          "sha256": "bb9736fc534f1cc17730a64cefa1807aa7ca77360c358a4e90363029619ac9bd"
+          "sha256": "e4464baadcbeac4f86db6d2c90410acca669b341b0b21604e434594883748a01"
         }
       ]
     },
@@ -79,7 +79,7 @@
           "target": "xiaomi-band-9-pro-3.1.190",
           "file": "downloads/xiaomi-band-9-pro/astrolink-0.1.17-3.1.190.face",
           "size": 169676,
-          "sha256": "69790cf6b85b9098fbbd17bc9ef25e78354a3f462aeeac039426d3fe2ba0a29c"
+          "sha256": "1e45c436308fa98e1106d4a7829fe2776f99ee237825504bfd1cf70688b97df9"
         }
       ]
     },
