@@ -29,7 +29,7 @@ const OFFICIAL_MANAGER_URL: &str =
     "https://abox.run/open?source=resv2&id=canopus_manager&provider=OfficialV2";
 const MANAGER_ID: &str = "canopus_manager";
 const ASTROLINK_FACE_ID: &str = "astrolink115";
-const UA: &str = "AstroLink-Companion/0.1.10";
+const UA: &str = "AstroLink-Companion/0.1.11";
 
 #[derive(Clone, Copy, PartialEq, Eq, Default)]
 enum Model {
@@ -279,6 +279,39 @@ fn parse_index(bytes: &[u8]) -> Result<Vec<Item>, String> {
 }
 
 async fn refresh() {
+    // Query the device list first. When no band is connected, publish that
+    // state and return immediately: never block on HTTP/index loading just to
+    // render the disconnected page.
+    let devices = device::get_connected_device_list().await;
+    let (device_name, device_addr) = match devices.first() {
+        Some(first) => (first.name.clone(), first.addr.clone()),
+        None => ("未连接设备".to_string(), String::new()),
+    };
+    let model = detect_model(&device_name);
+    let connected = !device_addr.is_empty();
+    with_state(|state| {
+        let same_device = state.device_addr == device_addr;
+        state.device_name = device_name;
+        state.device_addr = device_addr.clone();
+        if !same_device || !connected {
+            state.firmware.clear();
+            state.model = model;
+        } else if state.model == Model::Unknown {
+            state.model = model;
+        }
+        if !connected {
+            state.items.clear();
+            state.busy = 0;
+            state.progress = None;
+            state.progress_label.clear();
+            state.message = "请先连接手环".to_string();
+        }
+        state.loaded = true;
+    });
+    if !connected {
+        return;
+    }
+
     let mut fetched: Option<Vec<Item>> = None;
     let mut error = String::new();
     for base in ROOTS {
@@ -296,13 +329,6 @@ async fn refresh() {
         }
     }
 
-    let devices = device::get_connected_device_list().await;
-    let (device_name, device_addr) = match devices.first() {
-        Some(first) => (first.name.clone(), first.addr.clone()),
-        None => ("未连接设备".to_string(), String::new()),
-    };
-    let model = detect_model(&device_name);
-
     // Publish the device list first: any watchface/transport permission prompt must
     // not leave the UI stuck on "未连接设备".
     with_state(|state| {
@@ -313,15 +339,6 @@ async fn refresh() {
             }
         } else if state.items.is_empty() {
             state.message = format!("拉取在线源失败：{error}");
-        }
-        let same_device = state.device_addr == device_addr;
-        state.device_name = device_name;
-        state.device_addr = device_addr.clone();
-        if !same_device || device_addr.is_empty() {
-            state.firmware.clear();
-            state.model = model;
-        } else if state.model == Model::Unknown {
-            state.model = model;
         }
         state.loaded = true;
     });
@@ -841,7 +858,7 @@ fn build_ui(state: &State, element_id: &str) {
     if !state.message.is_empty() {
         content.child(text_element(&state.message, 11, "#6FE3A6"));
     }
-    if state.loaded && shown == 0 && state.model == Model::Unknown {
+    if state.loaded && !state.device_addr.is_empty() && shown == 0 && state.model == Model::Unknown {
         content.child(text_element("暂未识别到机型，请确认手环已连接后重试。", 11, "#98A69C"));
     } else if state.loaded && shown == 0 && state.message.is_empty() {
         content.child(text_element("当前机型没有可用资源", 11, "#98A69C"));
