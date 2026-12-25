@@ -29,7 +29,7 @@ const OFFICIAL_MANAGER_URL: &str =
     "https://abox.run/open?source=resv2&id=canopus_manager&provider=OfficialV2";
 const MANAGER_ID: &str = "canopus_manager";
 const ASTROLINK_FACE_ID: &str = "astrolink115";
-const UA: &str = "AstroLink-Companion/0.1.11";
+const UA: &str = "AstroLink-Companion/0.1.12";
 
 #[derive(Clone, Copy, PartialEq, Eq, Default)]
 enum Model {
@@ -304,7 +304,7 @@ async fn refresh() {
             state.busy = 0;
             state.progress = None;
             state.progress_label.clear();
-            state.message = "请先连接手环".to_string();
+            state.message = "在 AstroBox 连接手环后，这里会自动刷新。".to_string();
         }
         state.loaded = true;
     });
@@ -716,40 +716,285 @@ fn text_element(content: &str, size: u32, color: &str) -> Element {
         .text_color(color)
 }
 
+fn ui_text(content: &str, size: u32, color: &str, classes: &str) -> Element {
+    text_element(content, size, color).prop("class", classes)
+}
+
+fn ui_dot(size: u32, color: &str) -> Element {
+    Element::new(ElementType::Div, None)
+        .width(size)
+        .height(size)
+        .radius(size / 2)
+        .bg(color)
+}
+
+fn ui_badge(content: &str, mono: bool, color: &str, bg: &str, border: &str) -> Element {
+    let badge = Element::new(ElementType::Div, None)
+        .flex()
+        .align_center()
+        .padding_top(5)
+        .padding_bottom(5)
+        .padding_left(10)
+        .padding_right(10)
+        .radius(999)
+        .bg(bg)
+        .border(1, border);
+    badge.child(ui_text(
+        content,
+        10,
+        color,
+        if mono { "font-mono" } else { "font-medium" },
+    ));
+    badge
+}
+
+fn ui_section(label: &str, trailing: &str) -> Element {
+    let row = Element::new(ElementType::Div, None)
+        .flex()
+        .flex_direction(FlexDirection::Row)
+        .align_center()
+        .width_full();
+    row.child(
+        ui_text(label, 10, "#71717A", "font-mono tracking-wide").flex_grow(1.0),
+    );
+    if !trailing.is_empty() {
+        row.child(ui_text(trailing, 10, "#71717A", "font-mono"));
+    }
+    row
+}
+
+fn brand_header(connected: bool) -> Element {
+    let header = Element::new(ElementType::Div, None)
+        .flex()
+        .flex_direction(FlexDirection::Row)
+        .align_center()
+        .gap(12)
+        .width_full();
+
+    let mark = Element::new(ElementType::Div, None)
+        .flex()
+        .align_center()
+        .justify_center()
+        .width(42)
+        .height(42)
+        .radius(14)
+        .bg("#FAFAFA");
+    mark.child(ui_text("A", 22, "#09090B", "font-semibold tracking-tight"));
+    header.child(mark);
+
+    let titles = Element::new(ElementType::Div, None)
+        .flex()
+        .flex_direction(FlexDirection::Column)
+        .gap(2)
+        .flex_grow(1.0);
+    titles.child(ui_text(
+        "环间交流配套插件",
+        18,
+        "#FAFAFA",
+        "font-semibold tracking-tight",
+    ));
+    titles.child(ui_text(
+        "ASTROLINK / INSTALLER",
+        10,
+        "#71717A",
+        "font-mono tracking-wide",
+    ));
+    header.child(titles);
+
+    let (label, color) = if connected {
+        ("已连接", "#30D158")
+    } else {
+        ("未连接", "#71717A")
+    };
+    let status = Element::new(ElementType::Div, None)
+        .flex()
+        .flex_direction(FlexDirection::Row)
+        .align_center()
+        .gap(6)
+        .padding_top(7)
+        .padding_bottom(7)
+        .padding_left(10)
+        .padding_right(10)
+        .radius(999)
+        .bg("#111113")
+        .border(1, "#27272A");
+    status.child(ui_dot(6, color));
+    status.child(ui_text(label, 11, "#D4D4D8", "font-medium"));
+    header.child(status);
+    header
+}
+
+fn notice_card(message: &str) -> Element {
+    let (color, tint) = if message.contains("失败")
+        || message.contains("错误")
+        || message.contains("不匹配")
+        || message.contains("缺少")
+        || message.contains("拒")
+    {
+        ("#FF453A", "#1C1215")
+    } else if message.contains("已切换")
+        || message.contains("完成")
+        || message.contains("成功")
+    {
+        ("#30D158", "#101B15")
+    } else if message.contains("等待")
+        || message.contains("正在")
+        || message.contains("请先")
+        || message.contains("已有")
+        || message.contains("未安装")
+    {
+        ("#0A84FF", "#0E1824")
+    } else {
+        ("#A1A1AA", "#111113")
+    };
+    let notice = Element::new(ElementType::Div, None)
+        .flex()
+        .flex_direction(FlexDirection::Row)
+        .align_center()
+        .gap(10)
+        .padding(14)
+        .radius(16)
+        .bg(tint)
+        .border(1, "#27272A")
+        .width_full();
+    notice.child(ui_dot(7, color));
+    notice.child(ui_text(message, 12, "#E4E4E7", "leading-relaxed").flex_grow(1.0));
+    notice
+}
+
+fn offline_panel(message: &str) -> Element {
+    let panel = Element::new(ElementType::Div, None)
+        .flex()
+        .flex_direction(FlexDirection::Column)
+        .align_center()
+        .gap(8)
+        .padding_top(28)
+        .padding_bottom(28)
+        .padding_left(24)
+        .padding_right(24)
+        .radius(22)
+        .bg("#111113")
+        .border(1, "#27272A")
+        .width_full();
+    panel.child(ui_text("NO DEVICE", 10, "#71717A", "font-mono tracking-wide"));
+    panel.child(ui_text(
+        "未连接手环",
+        20,
+        "#FAFAFA",
+        "font-semibold tracking-tight",
+    ));
+    panel.child(
+        ui_text(
+            if message.is_empty() {
+                "在 AstroBox 连接手环后，这里会自动刷新。"
+            } else {
+                message
+            },
+            12,
+            "#A1A1AA",
+            "text-center",
+        )
+        .width_full(),
+    );
+    panel
+}
+
+fn progress_card(label: &str, pct: u32) -> Element {
+    let bar = Element::new(ElementType::Div, None)
+        .flex()
+        .flex_direction(FlexDirection::Column)
+        .gap(12)
+        .padding(18)
+        .radius(20)
+        .bg("#111113")
+        .border(1, "#27272A")
+        .width_full();
+    let row = Element::new(ElementType::Div, None)
+        .flex()
+        .flex_direction(FlexDirection::Row)
+        .align_center()
+        .width_full();
+    row.child(ui_text(label, 12, "#FAFAFA", "font-semibold").flex_grow(1.0));
+    row.child(ui_text(
+        &format!("{pct}%"),
+        18,
+        "#30D158",
+        "font-semibold tabular-nums",
+    ));
+    bar.child(row);
+    bar.child(
+        Element::new(ElementType::Progress, None)
+            .prop("value", &pct.to_string())
+            .width_full(),
+    );
+    bar
+}
+
 fn card(index: usize, item: &Item, busy: bool) -> Element {
     let card = Element::new(ElementType::Div, None)
         .flex()
         .flex_direction(FlexDirection::Column)
-        .gap(7)
-        .padding(12)
-        .radius(13)
-        .bg("#ffffff")
+        .gap(10)
+        .padding(18)
+        .radius(20)
+        .bg("#111113")
+        .border(1, "#27272A")
         .width_full();
 
     let top = Element::new(ElementType::Div, None)
         .flex()
         .flex_direction(FlexDirection::Row)
-        .gap(8)
+        .align_center()
+        .gap(10)
         .width_full();
-    top.child(text_element(&item.name, 14, "#172019").flex_grow(1.0));
-    top.child(text_element(&format!("v{}", item.version), 10, "#707b73"));
+    top.child(
+        ui_text(
+            &item.name,
+            15,
+            "#FAFAFA",
+            "font-semibold tracking-tight",
+        )
+        .flex_grow(1.0),
+    );
+    top.child(ui_badge(
+        &format!("v{}", item.version),
+        true,
+        "#A1A1AA",
+        "#18181B",
+        "#27272A",
+    ));
     card.child(top);
-    card.child(text_element(&item.description, 11, "#6a776e"));
+    card.child(ui_text(&item.description, 11, "#A1A1AA", "leading-relaxed"));
+    card.child(
+        Element::new(ElementType::Div, None)
+            .height(1)
+            .bg("#1F1F23")
+            .width_full(),
+    );
     let bottom = Element::new(ElementType::Div, None)
         .flex()
         .flex_direction(FlexDirection::Row)
+        .align_center()
         .width_full();
-    bottom.child(text_element("安装表盘", 10, "#87938a").flex_grow(1.0));
+    bottom.child(ui_text("FACE / 安装表盘", 10, "#71717A", "font-medium").flex_grow(1.0));
     let label = if busy { "处理中…" } else { "安装" };
-    bottom.child(
-        Element::new(ElementType::Button, Some(label))
-            .on(ui::Event::Click, &format!("get:{index}"))
-            .padding(7)
-            .radius(7)
-            .bg("#19724a")
-            .text_color("#ffffff")
-            .size(11),
-    );
+    let button = Element::new(ElementType::Button, Some(label))
+        .on(ui::Event::Click, &format!("get:{index}"))
+        .padding_top(9)
+        .padding_bottom(9)
+        .padding_left(18)
+        .padding_right(18)
+        .radius(10)
+        .size(12)
+        .prop("class", "font-semibold");
+    bottom.child(if busy {
+        button
+            .bg("#18181B")
+            .border(1, "#3F3F46")
+            .text_color("#71717A")
+    } else {
+        button.bg("#FAFAFA").border(1, "#FAFAFA").text_color("#09090B")
+    });
     card.child(bottom);
     card
 }
@@ -758,27 +1003,61 @@ fn official_manager_card() -> Element {
     let card = Element::new(ElementType::Div, None)
         .flex()
         .flex_direction(FlexDirection::Column)
-        .gap(7)
-        .padding(12)
-        .radius(13)
-        .bg("#ffffff")
+        .gap(10)
+        .padding(18)
+        .radius(20)
+        .bg("#111113")
+        .border(1, "#27272A")
         .width_full();
-    card.child(text_element("Canopus 模块管理器（官方）", 14, "#172019"));
-    card.child(text_element("手环 9 以外机型，需先安装官方管理器。", 11, "#6a776e"));
+    let top = Element::new(ElementType::Div, None)
+        .flex()
+        .flex_direction(FlexDirection::Row)
+        .align_center()
+        .gap(10)
+        .width_full();
+    top.child(
+        ui_text(
+            "Canopus 模块管理器",
+            15,
+            "#FAFAFA",
+            "font-semibold tracking-tight",
+        )
+        .flex_grow(1.0),
+    );
+    top.child(ui_badge("官方", false, "#D4D4D8", "#18181B", "#3F3F46"));
+    card.child(top);
+    card.child(ui_text(
+        "首次安装 AstroLink 前，需要先安装官方管理器。",
+        11,
+        "#A1A1AA",
+        "leading-relaxed",
+    ));
+    card.child(
+        Element::new(ElementType::Div, None)
+            .height(1)
+            .bg("#1F1F23")
+            .width_full(),
+    );
 
     let bottom = Element::new(ElementType::Div, None)
         .flex()
         .flex_direction(FlexDirection::Row)
+        .align_center()
         .width_full();
-    bottom.child(text_element("官方安装表盘", 10, "#87938a").flex_grow(1.0));
+    bottom.child(ui_text("OFFICIAL / 安装表盘", 10, "#71717A", "font-medium").flex_grow(1.0));
     bottom.child(
-        Element::new(ElementType::Button, Some("前往安装"))
+        Element::new(ElementType::Button, Some("前往下载"))
             .on(ui::Event::Click, "open:official_manager")
-            .padding(7)
-            .radius(7)
-            .bg("#19724a")
-            .text_color("#ffffff")
-            .size(11),
+            .padding_top(9)
+            .padding_bottom(9)
+            .padding_left(16)
+            .padding_right(16)
+            .radius(10)
+            .bg("#18181B")
+            .border(1, "#3F3F46")
+            .text_color("#FAFAFA")
+            .size(12)
+            .prop("class", "font-semibold"),
     );
     card.child(bottom);
     card
@@ -789,34 +1068,127 @@ fn build_ui(state: &State, element_id: &str) {
         .flex()
         .flex_direction(FlexDirection::Column)
         .align_center()
-        .padding(16)
+        .padding(24)
         .width_full();
     let content = Element::new(ElementType::Div, None)
         .flex()
         .flex_direction(FlexDirection::Column)
-        .gap(9)
+        .gap(16)
         .width_full()
-        .max_width(640);
+        .max_width(600);
 
-    let head = Element::new(ElementType::Div, None)
+    let connected = !state.device_addr.is_empty();
+    content.child(brand_header(connected));
+    if !connected {
+        content.child(offline_panel(&state.message));
+        root.child(content);
+        ui::render(element_id, root);
+        return;
+    }
+
+    let hero = Element::new(ElementType::Div, None)
+        .flex()
+        .flex_direction(FlexDirection::Column)
+        .gap(5)
+        .width_full();
+    hero.child(ui_text(
+        "获取安装表盘",
+        30,
+        "#FAFAFA",
+        "font-semibold tracking-tight",
+    ));
+    hero.child(ui_text("自动匹配手环与固件", 12, "#A1A1AA", "leading-relaxed"));
+    content.child(hero);
+
+    let device = Element::new(ElementType::Div, None)
+        .flex()
+        .flex_direction(FlexDirection::Column)
+        .gap(10)
+        .width_full();
+    device.child(ui_section("CURRENT DEVICE", ""));
+    let device_panel = Element::new(ElementType::Div, None)
         .flex()
         .flex_direction(FlexDirection::Row)
+        .align_center()
+        .gap(10)
+        .padding(18)
+        .radius(20)
+        .bg("#111113")
+        .border(1, "#27272A")
         .width_full();
-    head.child(text_element("环间交流配套插件", 18, "#F5F7F5").flex_grow(1.0));
-    content.child(head);
-
-    let online = if state.device_addr.is_empty() {
-        format!("● {}", state.device_name)
-    } else if state.model == Model::Unknown {
-        format!("● 已连接 · {}", state.device_name)
-    } else if !state.firmware.is_empty() {
-        format!("● {} · 固件 {}", state.model.label(), state.firmware)
+    device_panel.child(ui_dot(8, "#30D158"));
+    let model_name = if state.model == Model::Unknown {
+        state.device_name.clone()
     } else {
-        format!("● {} · 已连接", state.model.label())
+        state.model.label().to_string()
     };
-    content.child(text_element(&online, 11, "#96A89D"));
+    device_panel.child(
+        ui_text(&model_name, 18, "#FAFAFA", "font-semibold tracking-tight").flex_grow(1.0),
+    );
+    let firmware_label = if state.firmware.is_empty() {
+        "读取固件中…".to_string()
+    } else {
+        format!("固件 {}", state.firmware)
+    };
+    device_panel.child(ui_badge(
+        &firmware_label,
+        !state.firmware.is_empty(),
+        if state.firmware.is_empty() { "#71717A" } else { "#D4D4D8" },
+        "#18181B",
+        "#27272A",
+    ));
+    device.child(device_panel);
+    content.child(device);
 
-    let mut shown = 0usize;
+    if let Some(progress) = state.progress {
+        let pct = (progress.clamp(0.0, 1.0) * 100.0).round() as u32;
+        let label = if state.progress_label.is_empty() {
+            "安装进度"
+        } else {
+            state.progress_label.as_str()
+        };
+        content.child(progress_card(label, pct));
+    }
+    if !state.message.is_empty() {
+        content.child(notice_card(&state.message));
+    }
+
+    let matched = state
+        .items
+        .iter()
+        .filter(|item| item.matches(state.model))
+        .count();
+    let official = state.model != Model::Band9 && state.model != Model::Unknown;
+    if matched == 0 && !official && state.loaded {
+        let empty = Element::new(ElementType::Div, None)
+            .flex()
+            .flex_direction(FlexDirection::Column)
+            .align_center()
+            .gap(6)
+            .padding_top(24)
+            .padding_bottom(24)
+            .padding_left(20)
+            .padding_right(20)
+            .radius(20)
+            .bg("#111113")
+            .border(1, "#27272A")
+            .width_full();
+        empty.child(ui_text("暂无可用资源", 16, "#FAFAFA", "font-semibold"));
+        empty.child(ui_text(
+            "请确认机型与固件版本后重试。",
+            12,
+            "#A1A1AA",
+            "text-center",
+        ));
+        content.child(empty);
+    }
+
+    if matched + usize::from(official) > 0 {
+        content.child(ui_section(
+            "INSTALL OPTIONS",
+            &format!("{} 项", matched + usize::from(official)),
+        ));
+    }
     for (index, item) in state.items.iter().enumerate() {
         if item.matches(state.model) {
             content.child(card(
@@ -824,44 +1196,10 @@ fn build_ui(state: &State, element_id: &str) {
                 item,
                 state.busy == index + 1 || state.installing || state.pending_task_id.is_some(),
             ));
-            shown += 1;
         }
     }
-    if state.model != Model::Band9 && state.model != Model::Unknown {
+    if official {
         content.child(official_manager_card());
-    }
-
-    if let Some(progress) = state.progress {
-        let pct = (progress.clamp(0.0, 1.0) * 100.0).round() as u32;
-        let label = if state.progress_label.is_empty() {
-            "安装进度".to_string()
-        } else {
-            state.progress_label.clone()
-        };
-        let bar = Element::new(ElementType::Div, None)
-            .flex()
-            .flex_direction(FlexDirection::Column)
-            .gap(5)
-            .padding(10)
-            .radius(10)
-            .bg("#ffffff")
-            .width_full();
-        bar.child(text_element(&format!("{label}  {pct}%"), 11, "#172019"));
-        bar.child(
-            Element::new(ElementType::Progress, None)
-                .prop("value", &pct.to_string())
-                .width_full(),
-        );
-        content.child(bar);
-    }
-
-    if !state.message.is_empty() {
-        content.child(text_element(&state.message, 11, "#6FE3A6"));
-    }
-    if state.loaded && !state.device_addr.is_empty() && shown == 0 && state.model == Model::Unknown {
-        content.child(text_element("暂未识别到机型，请确认手环已连接后重试。", 11, "#98A69C"));
-    } else if state.loaded && shown == 0 && state.message.is_empty() {
-        content.child(text_element("当前机型没有可用资源", 11, "#98A69C"));
     }
 
     root.child(content);
