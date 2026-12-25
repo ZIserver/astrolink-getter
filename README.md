@@ -12,7 +12,7 @@ AstroBox 插件 **环间交流配套插件** 的自建数据源。
 插件按连接设备的 name 自动识别机型、只显示匹配的 AstroLink 版本。
 
 - `canopus_manager`：**仅 `xiaomi-band-9`（9 / NFC）**。0.3.15 / 315，
-  `downloads/Canopus-Installer-xiaomi-band-9-3.1.35.face`，313,723 B，安装时 watchface id 写为 `canopus_manager`。
+  `downloads/Canopus-Installer-xiaomi-band-9-3.1.35.face`，365,004 B，安装时 watchface id 写为 `canopus_manager`。
 - AstroLink（环上交流魔改）：按机型分 5 个 `.canopus` 包：
 
 > 0.1.17：RingChat 前台时开启实时广播（附近的人/RSSI 实时更新）；退到后台后仅在发送、转发或回 ACK 时短时广播 5 秒，空闲不广播。原生中继仅允许好友接收聊天消息，非好友/拉黑会返回拒收错误。
@@ -37,3 +37,15 @@ AstroBox 插件 **环间交流配套插件** 的自建数据源。
 ## Release
 
 - `v2026.12.20`：插件 `astrolink-getter-0.1.3.abp` + 5 个机型包 + all 包。
+
+## Canopus 安装器源码（AGPL-3.0-only）
+
+`downloads/Canopus-Installer-xiaomi-band-9-3.1.35.face` 包含修改后的 Canopus
+Supervisor / Manager，按上游的 AGPL-3.0-only 发布（Supervisor、Manager、安装器不在模块豁免内）。
+
+- 上游：https://github.com/AstralSightStudios/Canopus
+- 源码分支：https://github.com/ZIserver/Canopus/tree/zopus/band9-3.1.35
+- 对应提交：`eebd26e04bf440f10c1d8cbe8a3974935880b3e3`
+- 修改：Band 9 Manager 概览页名 `Zopus` → `Canopus`；安装表盘标题改为 `Canopus Installer`，
+  并基于该源码重新构建安装表盘（SHA-256 `41ece1f0b58d2e21972e72c7694f80e79a8b623c8e3ade6a250abb3add85cd48`）。
+- 许可证：https://github.com/ZIserver/Canopus/blob/zopus/band9-3.1.35/LICENSE
