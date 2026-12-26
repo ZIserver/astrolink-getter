@@ -15,15 +15,15 @@ AstroBox 插件 **环间交流配套插件** 的自建数据源。
   `downloads/Canopus-Installer-xiaomi-band-9-3.1.35.face`，365,004 B，安装时 watchface id 写为 `canopus_manager`。
 - AstroLink（环上交流魔改）：按机型分 5 个 `.canopus` 包：
 
-> 0.1.17：RingChat 前台时开启实时广播（附近的人/RSSI 实时更新）；退到后台后仅在发送、转发或回 ACK 时短时广播 5 秒，空闲不广播。原生中继仅允许好友接收聊天消息，非好友/拉黑会返回拒收错误。
+> 0.1.18：连续广播只由「添加好友」页面开启，离开或后台立即关闭。其它普通 RingChat 页面不再保持可发现；模块把通知抑制用的前台状态与广播开关分开。收发消息仍会开 5 秒按需广播窗口，空闲自动关闭；收到消息仍只回一个链路 ACK（当前聊天才另发已读回执）。
 
 | 机型 | 文件 | 大小 | targets |
 |---|---|---:|---|
-| 小米手环 9 / NFC | `downloads/xiaomi-band-9/astrolink-0.1.17.canopus` | 292,864 B | 3.1.32, 3.1.35 |
-| 小米手环 9 Pro | `downloads/xiaomi-band-9-pro/astrolink-0.1.17.canopus` | 147,456 B | 3.1.190 |
-| 小米手环 10 | `downloads/xiaomi-band-10/astrolink-0.1.17.canopus` | 275,456 B | 3.1.28, 3.1.33 |
-| 小米手环 10 Pro | `downloads/xiaomi-band-10-pro/astrolink-0.1.17.canopus` | 413,184 B | 3.101.036, 3.101.043, 4.103.053* |
-| 小米手环 11 | `downloads/xiaomi-band-11/astrolink-0.1.17.canopus` | 547,840 B | 4.100.139, 4.100.155, 4.100.179, 4.100.211* |
+| 小米手环 9 / NFC | `downloads/xiaomi-band-9/astrolink-0.1.18.canopus` | 292,864 B | 3.1.32, 3.1.35 |
+| 小米手环 9 Pro | `downloads/xiaomi-band-9-pro/astrolink-0.1.18.canopus` | 147,456 B | 3.1.190 |
+| 小米手环 10 | `downloads/xiaomi-band-10/astrolink-0.1.18.canopus` | 275,456 B | 3.1.28, 3.1.33 |
+| 小米手环 10 Pro | `downloads/xiaomi-band-10-pro/astrolink-0.1.18.canopus` | 413,184 B | 3.101.036, 3.101.043, 4.103.053* |
+| 小米手环 11 | `downloads/xiaomi-band-11/astrolink-0.1.18.canopus` | 548,352 B | 4.100.139, 4.100.155, 4.100.179, 4.100.211* |
 
 `*` 4.103.053 / 4.100.211 为强制候选试编译，未真机验证。
 
