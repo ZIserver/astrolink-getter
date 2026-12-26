@@ -33,7 +33,7 @@ const OFFICIAL_MANAGER_URL: &str =
     "https://abox.run/open?source=resv2&id=canopus_manager&provider=OfficialV2";
 const MANAGER_ID: &str = "canopus_manager";
 const ASTROLINK_FACE_ID: &str = "astrolink115";
-const UA: &str = "AstroLink-Companion/0.1.20";
+const UA: &str = "AstroLink-Companion/0.1.21";
 const PROGRESS_EVENT: &str = "astrolink.getter.progress";
 const RINGCHAT_PACKAGE: &str = "top.zhsdev.ringchat";
 const AVATAR_PROTOCOL: &str = "ringchat.avatar";
@@ -351,6 +351,26 @@ async fn refresh() {
         }
         state.loaded = true;
     });
+}
+
+async fn manual_refresh() {
+    let blocked = with_state(|state| state.installing || state.busy != 0 || state.avatar_busy);
+    if blocked {
+        with_state(|state| {
+            state.message = "当前任务进行中，完成后再刷新列表".to_string();
+        });
+        render_current().await;
+        return;
+    }
+    with_state(|state| state.message = "正在刷新设备与在线源…".to_string());
+    render_current().await;
+    refresh().await;
+    with_state(|state| {
+        if state.message == "正在刷新设备与在线源…" {
+            state.message.clear();
+        }
+    });
+    render_current().await;
 }
 
 async fn install_failed(message: String) {
@@ -1062,6 +1082,21 @@ fn ui_section(label: &str, trailing: &str) -> Element {
     row
 }
 
+fn refresh_button() -> Element {
+    Element::new(ElementType::Button, Some("刷新"))
+        .on(ui::Event::Click, "refresh")
+        .padding_top(7)
+        .padding_bottom(7)
+        .padding_left(13)
+        .padding_right(13)
+        .radius(10)
+        .bg("#18181B")
+        .border(1, "#3F3F46")
+        .text_color("#FAFAFA")
+        .size(11)
+        .prop("class", "font-semibold")
+}
+
 fn brand_header(connected: bool) -> Element {
     let header = Element::new(ElementType::Div, None)
         .flex()
@@ -1195,6 +1230,7 @@ fn offline_panel(message: &str) -> Element {
         )
         .width_full(),
     );
+    panel.child(refresh_button());
     panel
 }
 
@@ -1546,7 +1582,9 @@ fn build_ui(state: &State, element_id: &str) {
         .flex_direction(FlexDirection::Column)
         .gap(10)
         .width_full();
-    device.child(ui_section("CURRENT DEVICE", ""));
+    let device_section = ui_section("CURRENT DEVICE", "");
+    device_section.child(refresh_button());
+    device.child(device_section);
     let device_panel = Element::new(ElementType::Div, None)
         .flex()
         .flex_direction(FlexDirection::Row)
@@ -1899,8 +1937,7 @@ impl event::Guest for Component {
     ) -> String {
         if event_id == "refresh" {
             wit_bindgen::spawn(async {
-                refresh().await;
-                render_current().await;
+                manual_refresh().await;
             });
         } else if event_id == "open:official_manager" {
             dialog::open_url(OFFICIAL_MANAGER_URL);
