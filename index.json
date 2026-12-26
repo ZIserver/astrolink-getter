@@ -28,11 +28,11 @@
       "name": "AstroLink（环上交流魔改）",
       "type": "canopus",
       "description": "适配固件：3.1.32 / 3.1.35",
-      "version": "0.1.23",
-      "versionCode": 67,
-      "file": "downloads/xiaomi-band-9/astrolink-0.1.23.canopus",
+      "version": "0.1.24",
+      "versionCode": 68,
+      "file": "downloads/xiaomi-band-9/astrolink-0.1.24.canopus",
       "size": 293888,
-      "sha256": "652c174071e4a00927f4ac185c298208dd22f3630e203439f7c297fc36a7b6d9",
+      "sha256": "665c139e78a71c9dbfe15d7e928db6e5c2e6dc6606e4c75484deb246c4cd957f",
       "models": [
         "xiaomi-band-9"
       ],
@@ -44,16 +44,16 @@
         {
           "firmware": "3.1.32",
           "target": "xiaomi-band-9-3.1.32",
-          "file": "downloads/xiaomi-band-9/astrolink-0.1.23-3.1.32.face",
-          "size": 170140,
-          "sha256": "76c2d40cbf006daf1aa51527f4ee8bc1b3d55bc08b817cf69e7cd701ac330c61"
+          "file": "downloads/xiaomi-band-9/astrolink-0.1.24-3.1.32.face",
+          "size": 170156,
+          "sha256": "9fd892c80d06cd79c4c930d19344fcc365414f11b41f9e5eeb34cfa7c57c8e67"
         },
         {
           "firmware": "3.1.35",
           "target": "xiaomi-band-9-3.1.35",
-          "file": "downloads/xiaomi-band-9/astrolink-0.1.23-3.1.35.face",
-          "size": 170140,
-          "sha256": "4f2259978f68afcdd91ab6e34d6f2c13aa6355795e73d79b5a42c7b102d19bb0"
+          "file": "downloads/xiaomi-band-9/astrolink-0.1.24-3.1.35.face",
+          "size": 170156,
+          "sha256": "a39b457a834e784d672c7872765959b5338bfd547db6c943da3d6a1a2cc2873d"
         }
       ]
     },
@@ -62,11 +62,11 @@
       "name": "AstroLink（环上交流魔改）",
       "type": "canopus",
       "description": "适配固件：3.1.190",
-      "version": "0.1.23",
-      "versionCode": 67,
-      "file": "downloads/xiaomi-band-9-pro/astrolink-0.1.23.canopus",
+      "version": "0.1.24",
+      "versionCode": 68,
+      "file": "downloads/xiaomi-band-9-pro/astrolink-0.1.24.canopus",
       "size": 147968,
-      "sha256": "da75431e361a3d8775ab1b55d5d9ccef8569a6bd966a355056b098c7d955755a",
+      "sha256": "51b4d22f7f347a0ce4bdc69e674f609f594aab9962e9706e055a354d0ac222d1",
       "models": [
         "xiaomi-band-9-pro"
       ],
@@ -77,9 +77,9 @@
         {
           "firmware": "3.1.190",
           "target": "xiaomi-band-9-pro-3.1.190",
-          "file": "downloads/xiaomi-band-9-pro/astrolink-0.1.23-3.1.190.face",
-          "size": 170260,
-          "sha256": "6e2c46852e8a5b85ae9b2a0f90e8ef71e24b031369501df66f67cef71a613cd5"
+          "file": "downloads/xiaomi-band-9-pro/astrolink-0.1.24-3.1.190.face",
+          "size": 170276,
+          "sha256": "4d39a100fc04f7adca943eacdc612443d42dd06c3e01d9b634b42bc5b80b81e0"
         }
       ]
     },
@@ -88,11 +88,11 @@
       "name": "AstroLink（环上交流魔改）",
       "type": "canopus",
       "description": "适配固件：3.1.28 / 3.1.33",
-      "version": "0.1.23",
-      "versionCode": 67,
-      "file": "downloads/xiaomi-band-10/astrolink-0.1.23.canopus",
+      "version": "0.1.24",
+      "versionCode": 68,
+      "file": "downloads/xiaomi-band-10/astrolink-0.1.24.canopus",
       "size": 276480,
-      "sha256": "bfc10ed3d39181cb637579926051b2432ab77ecc2c0d8a65e7e92b4744e28e83",
+      "sha256": "d948d6d646d4d9cee5917efec8a93a95d1e8d7a0a5efcc2712cc305572854ab9",
       "models": [
         "xiaomi-band-10"
       ],
@@ -104,16 +104,16 @@
         {
           "firmware": "3.1.28",
           "target": "xiaomi-band-10-3.1.28",
-          "file": "downloads/xiaomi-band-10/astrolink-0.1.23-3.1.28.face",
-          "size": 592220,
-          "sha256": "c459ec115303846570b5e35550716588a8b2b1bb879ee5a931ee085dbc0af07a"
+          "file": "downloads/xiaomi-band-10/astrolink-0.1.24-3.1.28.face",
+          "size": 592244,
+          "sha256": "894dfc753335a19db54d143dd8d306d8fd5a10efd292437640561e80eb4cfb40"
         },
         {
           "firmware": "3.1.33",
           "target": "xiaomi-band-10-3.1.33",
-          "file": "downloads/xiaomi-band-10/astrolink-0.1.23-3.1.33.face",
-          "size": 592212,
-          "sha256": "13eceb56e4924a8f32d5c7a1ad311d3abe276c706739ae29c4dfc1247bae14e0"
+          "file": "downloads/xiaomi-band-10/astrolink-0.1.24-3.1.33.face",
+          "size": 592236,
+          "sha256": "24cc8f130232c9d3c63e8b9eab4c4e5ade1eeba4d8bac58ce1eb6035c09e3f7d"
         }
       ]
     },
@@ -122,11 +122,11 @@
       "name": "AstroLink（环上交流魔改）",
       "type": "canopus",
       "description": "适配固件：3.101.036 / 3.101.043 / 4.103.053（候选试编译）",
-      "version": "0.1.23",
-      "versionCode": 67,
-      "file": "downloads/xiaomi-band-10-pro/astrolink-0.1.23.canopus",
+      "version": "0.1.24",
+      "versionCode": 68,
+      "file": "downloads/xiaomi-band-10-pro/astrolink-0.1.24.canopus",
       "size": 414720,
-      "sha256": "c0fcc8b7ad37045bc370f14eb194a82eb4f11dbd99d4f9a852daab6dd54123b5",
+      "sha256": "456bde59cb68ca4e0f438bbcf52361b0173e773e3be0a7de0cbac4bea6a6f061",
       "models": [
         "xiaomi-band-10-pro"
       ],
@@ -139,23 +139,23 @@
         {
           "firmware": "4.103.053",
           "target": "xiaomi-band-10-pro-4.103.053",
-          "file": "downloads/xiaomi-band-10-pro/astrolink-0.1.23-4.103.053.face",
-          "size": 796180,
-          "sha256": "1e8ccdf27ae5ca6f877b2d1f896dd758c122eabe75d524b9d636e6427202234c"
+          "file": "downloads/xiaomi-band-10-pro/astrolink-0.1.24-4.103.053.face",
+          "size": 796204,
+          "sha256": "567965d496120390ba36d3b53ff42ae496703d2edd6e88d3b800ce9aa582af17"
         },
         {
           "firmware": "3.101.036",
           "target": "xiaomi-band-10-pro-3.101.036",
-          "file": "downloads/xiaomi-band-10-pro/astrolink-0.1.23-3.101.036.face",
-          "size": 797284,
-          "sha256": "386443a2042b4b0b7dc180545995cdc6a3fe1e8af0b5d33d347e2ec8e3126564"
+          "file": "downloads/xiaomi-band-10-pro/astrolink-0.1.24-3.101.036.face",
+          "size": 797308,
+          "sha256": "0e0aa599128356d5a4c1f261a10fbacbc543089f7040070ced87783cc761a8eb"
         },
         {
           "firmware": "3.101.043",
           "target": "xiaomi-band-10-pro-3.101.043",
-          "file": "downloads/xiaomi-band-10-pro/astrolink-0.1.23-3.101.043.face",
-          "size": 796220,
-          "sha256": "8ac1fe991cfdee705c0fcb74362df353ba3ed512478da7f93d8304198dc36c72"
+          "file": "downloads/xiaomi-band-10-pro/astrolink-0.1.24-3.101.043.face",
+          "size": 796236,
+          "sha256": "32dcd5cf2c0326ff5bddbb6dad7957446be6e6fe74e8e8142c7d200406e52240"
         }
       ]
     },
@@ -164,11 +164,11 @@
       "name": "AstroLink（环上交流魔改）",
       "type": "canopus",
       "description": "适配固件：4.100.139 / 4.100.155 / 4.100.179 / 4.100.211（候选试编译）",
-      "version": "0.1.23",
-      "versionCode": 67,
-      "file": "downloads/xiaomi-band-11/astrolink-0.1.23.canopus",
+      "version": "0.1.24",
+      "versionCode": 68,
+      "file": "downloads/xiaomi-band-11/astrolink-0.1.24.canopus",
       "size": 550400,
-      "sha256": "a7c13c1edaf458dec7b294b855f08a84c9239974e095ebb80b6f52e8c2d77b3d",
+      "sha256": "52b61e9d22097975f2bc54895f6518d048a10fecc5056bbde7674a2a196022e2",
       "models": [
         "xiaomi-band-11"
       ],
@@ -182,30 +182,30 @@
         {
           "firmware": "4.100.211",
           "target": "xiaomi-band-11-4.100.211",
-          "file": "downloads/xiaomi-band-11/astrolink-0.1.23-4.100.211.face",
-          "size": 590236,
-          "sha256": "ca9d89a779c548981f9c2e53dac30941c804bdbc324008e933b14b4e1f769f00"
+          "file": "downloads/xiaomi-band-11/astrolink-0.1.24-4.100.211.face",
+          "size": 590252,
+          "sha256": "eeae8af40e88e1860ee824967b2fd9e9e34f7b2301757f305e20fc529ad6a808"
         },
         {
           "firmware": "4.100.139",
           "target": "xiaomi-band-11-4.100.139",
-          "file": "downloads/xiaomi-band-11/astrolink-0.1.23-4.100.139.face",
-          "size": 590460,
-          "sha256": "07ce7c891f9ef1c6930bda7878b14947932d8ad83288fe0297a76e096727fa74"
+          "file": "downloads/xiaomi-band-11/astrolink-0.1.24-4.100.139.face",
+          "size": 590484,
+          "sha256": "bcd5da4d28ffdf5ee73047225fdf7063ffbee716945d947cb8711ef6d1b69ad7"
         },
         {
           "firmware": "4.100.155",
           "target": "xiaomi-band-11-4.100.155",
-          "file": "downloads/xiaomi-band-11/astrolink-0.1.23-4.100.155.face",
-          "size": 590460,
-          "sha256": "5a2c3da90a0bb842084ca68f0f716bf6d682295ee73383747a53ddd2d7c14e97"
+          "file": "downloads/xiaomi-band-11/astrolink-0.1.24-4.100.155.face",
+          "size": 590476,
+          "sha256": "3f280d1d7b83c7ff8ae949a9ba00ecfc78b11acbe8d886a6c42b99a622040a83"
         },
         {
           "firmware": "4.100.179",
           "target": "xiaomi-band-11-4.100.179",
-          "file": "downloads/xiaomi-band-11/astrolink-0.1.23-4.100.179.face",
-          "size": 590460,
-          "sha256": "d8c1058f0e898e6f3c4e60614c0be7a8f88b32d905718ed2a18281ade9939757"
+          "file": "downloads/xiaomi-band-11/astrolink-0.1.24-4.100.179.face",
+          "size": 590484,
+          "sha256": "7a207d05567891fd674adf815d72f433de9bd0aca39a60bc7d403acbbc0cf5bb"
         }
       ]
     }
