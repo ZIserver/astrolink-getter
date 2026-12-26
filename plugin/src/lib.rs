@@ -10,10 +10,14 @@ wit_bindgen::generate!({
 });
 
 use std::sync::Mutex;
+use std::io::Cursor;
 
+use astrobox::psys_host_v4::interconnect;
 use astrobox::psys_host_v4::mass::{self, DataType, SendOptions};
 use astrobox::psys_host_v4::{device, dialog, timer, transport, watchface};
 use astrobox::psys_host_v4::ui::{self, Element, ElementType, FlexDirection};
+use base64::engine::general_purpose::STANDARD as BASE64;
+use base64::Engine as _;
 use exports::astrobox::psys_plugin_v4::{event, lifecycle};
 use sha2::{Digest, Sha256};
 use waki::{Client, Method};
@@ -29,8 +33,12 @@ const OFFICIAL_MANAGER_URL: &str =
     "https://abox.run/open?source=resv2&id=canopus_manager&provider=OfficialV2";
 const MANAGER_ID: &str = "canopus_manager";
 const ASTROLINK_FACE_ID: &str = "astrolink115";
-const UA: &str = "AstroLink-Companion/0.1.14";
+const UA: &str = "AstroLink-Companion/0.1.15";
 const PROGRESS_EVENT: &str = "astrolink.getter.progress";
+const RINGCHAT_PACKAGE: &str = "top.zhsdev.ringchat";
+const AVATAR_PROTOCOL: &str = "ringchat.avatar";
+const AVATAR_CHUNK_BYTES: usize = 2048;
+const AVATAR_SIZE: u32 = 64;
 
 #[derive(Clone, Copy, PartialEq, Eq, Default)]
 enum Model {
@@ -170,6 +178,11 @@ struct State {
     installing: bool,
     progress: Option<f32>,
     progress_label: String,
+    avatar_busy: bool,
+    avatar_progress: Option<f32>,
+    avatar_status: String,
+    avatar_error: bool,
+    avatar_preview: Option<String>,
     timer_ticks: u32,
     loaded: bool,
 }
@@ -530,6 +543,222 @@ async fn after_install_success(addr: String, face_id: String, face_kind: u8) {
         state.progress = Some(1.0);
         state.progress_label = "安装完成".to_string();
         state.message = final_message;
+    });
+    render_current().await;
+}
+
+fn prepare_avatar_jpeg(input: &[u8]) -> Result<Vec<u8>, String> {
+    if input.is_empty() {
+        return Err("图片内容为空".to_string());
+    }
+    if input.len() > 24 * 1024 * 1024 {
+        return Err("图片过大，请选择 24 MB 以内的图片".to_string());
+    }
+    let source = image::load_from_memory(input)
+        .map_err(|_| "无法读取图片，仅支持 PNG 或 JPEG".to_string())?;
+    let resized = source
+        .resize_to_fill(
+            AVATAR_SIZE,
+            AVATAR_SIZE,
+            image::imageops::FilterType::Lanczos3,
+        )
+        .to_rgb8();
+    let image = image::DynamicImage::ImageRgb8(resized);
+    for quality in [82u8, 72, 60] {
+        let mut output = Cursor::new(Vec::new());
+        let mut encoder =
+            image::codecs::jpeg::JpegEncoder::new_with_quality(&mut output, quality);
+        encoder
+            .encode_image(&image)
+            .map_err(|error| format!("头像编码失败：{error}"))?;
+        let bytes = output.into_inner();
+        // Keep the relay-synced avatar small even for detailed photos.
+        if bytes.len() <= 1800 || quality == 60 {
+            return Ok(bytes);
+        }
+    }
+    Err("头像编码失败".to_string())
+}
+
+fn avatar_messages(image_bytes: &[u8]) -> Result<Vec<String>, String> {
+    if image_bytes.is_empty() {
+        return Err("头像内容为空".to_string());
+    }
+    let digest = sha256_hex(image_bytes);
+    let transfer_id: String = digest.chars().take(16).collect();
+    let chunks = image_bytes.chunks(AVATAR_CHUNK_BYTES).count();
+    let mut messages = Vec::with_capacity(chunks + 2);
+    messages.push(
+        serde_json::json!({
+            "t": AVATAR_PROTOCOL,
+            "v": 1,
+            "type": "header",
+            "id": transfer_id,
+            "name": "avatar.jpg",
+            "size": image_bytes.len(),
+            "chunkSize": AVATAR_CHUNK_BYTES,
+            "chunks": chunks,
+            "sha256": digest,
+        })
+        .to_string(),
+    );
+    for (index, chunk) in image_bytes.chunks(AVATAR_CHUNK_BYTES).enumerate() {
+        messages.push(
+            serde_json::json!({
+                "t": AVATAR_PROTOCOL,
+                "v": 1,
+                "type": "data",
+                "id": transfer_id,
+                "index": index,
+                "data": BASE64.encode(chunk),
+            })
+            .to_string(),
+        );
+    }
+    messages.push(
+        serde_json::json!({
+            "t": AVATAR_PROTOCOL,
+            "v": 1,
+            "type": "end",
+            "id": transfer_id,
+            "chunks": chunks,
+            "sha256": digest,
+        })
+        .to_string(),
+    );
+    Ok(messages)
+}
+
+async fn upload_avatar() {
+    let (addr, occupied) = with_state(|state| {
+        (
+            state.device_addr.clone(),
+            state.avatar_busy || state.installing || state.busy != 0,
+        )
+    });
+    if occupied {
+        with_state(|state| {
+            state.avatar_status = "请等待当前安装或上传完成".to_string();
+            state.avatar_error = false;
+        });
+        render_current().await;
+        return;
+    }
+    if addr.is_empty() {
+        with_state(|state| {
+            state.avatar_status = "请先在 AstroBox 连接手环".to_string();
+            state.avatar_error = true;
+        });
+        render_current().await;
+        return;
+    }
+
+    let picked = dialog::pick_file(
+        dialog::PickConfig {
+            read: true,
+            copy_to: None,
+        },
+        dialog::FilterConfig {
+            multiple: false,
+            extensions: vec!["png".to_string(), "jpg".to_string(), "jpeg".to_string()],
+            default_directory: String::new(),
+            default_file_name: String::new(),
+        },
+    )
+    .await;
+    let picked = match picked {
+        Ok(picked) => picked,
+        Err(error) => {
+            let canceled = error.to_ascii_lowercase().contains("cancel");
+            with_state(|state| {
+                state.avatar_status = if canceled {
+                    "已取消选择头像".to_string()
+                } else {
+                    format!("选择图片失败：{error}")
+                };
+                state.avatar_error = !canceled;
+            });
+            render_current().await;
+            return;
+        }
+    };
+    if picked.data.is_empty() {
+        with_state(|state| {
+            state.avatar_status = "未选择头像".to_string();
+            state.avatar_error = false;
+        });
+        render_current().await;
+        return;
+    }
+
+    with_state(|state| {
+        state.avatar_busy = true;
+        state.avatar_progress = Some(0.0);
+        state.avatar_status = format!("正在处理 {}…", picked.name);
+        state.avatar_error = false;
+    });
+    render_current().await;
+
+    let jpeg = match prepare_avatar_jpeg(&picked.data) {
+        Ok(jpeg) => jpeg,
+        Err(error) => {
+            with_state(|state| {
+                state.avatar_busy = false;
+                state.avatar_progress = None;
+                state.avatar_status = error;
+                state.avatar_error = true;
+            });
+            render_current().await;
+            return;
+        }
+    };
+    let messages = match avatar_messages(&jpeg) {
+        Ok(messages) => messages,
+        Err(error) => {
+            with_state(|state| {
+                state.avatar_busy = false;
+                state.avatar_progress = None;
+                state.avatar_status = error;
+                state.avatar_error = true;
+            });
+            render_current().await;
+            return;
+        }
+    };
+    let preview = format!("data:image/jpeg;base64,{}", BASE64.encode(&jpeg));
+    let total = messages.len();
+    with_state(|state| {
+        state.avatar_preview = Some(preview);
+        state.avatar_progress = Some(0.04);
+        state.avatar_status = format!("正在发送头像，共 {total} 段…");
+    });
+    render_current().await;
+
+    for (index, message) in messages.into_iter().enumerate() {
+        if let Err(error) =
+            interconnect::send_qaic_message(addr.clone(), RINGCHAT_PACKAGE.to_string(), message)
+                .await
+        {
+            with_state(|state| {
+                state.avatar_busy = false;
+                state.avatar_progress = None;
+                state.avatar_status =
+                    format!("发送失败：{error}。请先在环间交流打开应用后重试。");
+                state.avatar_error = true;
+            });
+            render_current().await;
+            return;
+        }
+        let progress = 0.04 + 0.96 * ((index + 1) as f32 / total as f32);
+        with_state(|state| state.avatar_progress = Some(progress));
+        render_current().await;
+    }
+
+    with_state(|state| {
+        state.avatar_busy = false;
+        state.avatar_progress = None;
+        state.avatar_status = "头像已发送，请在环间交流中查看。".to_string();
+        state.avatar_error = false;
     });
     render_current().await;
 }
@@ -959,6 +1188,109 @@ fn official_manager_card() -> Element {
     card
 }
 
+fn avatar_panel(state: &State) -> Element {
+    let panel = Element::new(ElementType::Div, None)
+        .flex()
+        .flex_direction(FlexDirection::Column)
+        .gap(12)
+        .padding(18)
+        .radius(20)
+        .bg("#111113")
+        .border(1, "#27272A")
+        .width_full();
+    let row = Element::new(ElementType::Div, None)
+        .flex()
+        .flex_direction(FlexDirection::Row)
+        .align_center()
+        .gap(14)
+        .width_full();
+    if let Some(uri) = &state.avatar_preview {
+        row.child(
+            Element::new(ElementType::Image, None)
+                .width(58)
+                .height(58)
+                .radius(29)
+                .border(1, "#3F3F46")
+                .bg("#18181B")
+                .prop("src", uri.as_str()),
+        );
+    } else {
+        let placeholder = Element::new(ElementType::Div, None)
+            .flex()
+            .align_center()
+            .justify_center()
+            .width(58)
+            .height(58)
+            .radius(29)
+            .bg("#18181B")
+            .border(1, "#27272A");
+        placeholder.child(ui_text("头像", 11, "#71717A", "font-medium"));
+        row.child(placeholder);
+    }
+    let info = Element::new(ElementType::Div, None)
+        .flex()
+        .flex_direction(FlexDirection::Column)
+        .gap(4)
+        .flex_grow(1.0);
+    info.child(ui_text(
+        "我的头像",
+        15,
+        "#FAFAFA",
+        "font-semibold tracking-tight",
+    ));
+    let status = if state.avatar_status.is_empty() {
+        "在环间交流打开后，从手机选择图片上传。"
+    } else {
+        state.avatar_status.as_str()
+    };
+    let status_color = if state.avatar_error {
+        "#FF453A"
+    } else if state.avatar_status.contains("已发送") {
+        "#30D158"
+    } else {
+        "#A1A1AA"
+    };
+    info.child(ui_text(
+        status,
+        11,
+        status_color,
+        "leading-relaxed",
+    ));
+    row.child(info);
+    let label = if state.avatar_busy {
+        "发送中…"
+    } else {
+        "选择头像"
+    };
+    let button = Element::new(ElementType::Button, Some(label))
+        .on(ui::Event::Click, "avatar:upload")
+        .padding_top(9)
+        .padding_bottom(9)
+        .padding_left(16)
+        .padding_right(16)
+        .radius(10)
+        .size(12)
+        .prop("class", "font-semibold");
+    row.child(if state.avatar_busy {
+        button
+            .bg("#18181B")
+            .border(1, "#3F3F46")
+            .text_color("#71717A")
+    } else {
+        button.bg("#FAFAFA").border(1, "#FAFAFA").text_color("#09090B")
+    });
+    panel.child(row);
+    if let Some(progress) = state.avatar_progress {
+        let pct = (progress.clamp(0.0, 1.0) * 100.0).round() as u32;
+        panel.child(
+            Element::new(ElementType::Progress, None)
+                .prop("value", &pct.to_string())
+                .width_full(),
+        );
+    }
+    panel
+}
+
 fn build_ui(state: &State, element_id: &str) {
     let root = Element::new(ElementType::Div, None)
         .flex()
@@ -1035,6 +1367,15 @@ fn build_ui(state: &State, element_id: &str) {
     ));
     device.child(device_panel);
     content.child(device);
+
+    let avatar = Element::new(ElementType::Div, None)
+        .flex()
+        .flex_direction(FlexDirection::Column)
+        .gap(10)
+        .width_full();
+    avatar.child(ui_section("RINGCHAT AVATAR", ""));
+    avatar.child(avatar_panel(state));
+    content.child(avatar);
 
     if let Some(progress) = state.progress {
         let pct = (progress.clamp(0.0, 1.0) * 100.0).round() as u32;
@@ -1200,6 +1541,10 @@ impl event::Guest for Component {
             dialog::open_url(OFFICIAL_MANAGER_URL);
             with_state(|state| state.message = "已打开官方下载页".to_string());
             render_current().await;
+        } else if event_id == "avatar:upload" {
+            wit_bindgen::spawn(async {
+                upload_avatar().await;
+            });
         } else if let Some(rest) = event_id.strip_prefix("get:") {
             if let Ok(index) = rest.parse::<usize>() {
                 wit_bindgen::spawn(async move {
