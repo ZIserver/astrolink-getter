@@ -33,7 +33,7 @@ AstroBox 插件 **环间交流配套插件** 的自建数据源。
 - 没装、非 9 系列（9 Pro 不算 9 系列）→ 打开官方获取链接。
 - 没装、是 9 / NFC → 自动下载魔改 `Canopus 模块管理器`，直接通过 `mass.send` 写入（watchface_id = `canopus_manager`），再退出本次下载。
 - 已装 → 下载匹配该机型的 AstroLink 包，同样通过 `mass.send` 直接写入（watchface_id = `astrolink115`），不进入安装队列。
-- 头像上传：在插件「我的头像」选择 PNG / JPEG → 插件裁剪为 64×64 JPEG → `interconnect.send-qaic-message` 分片发送给 `top.zhsdev.ringchat` → RingChat 保存到 `internal://files/ringchat-avatar-<id>.jpg` 并刷新个人资料头像，再通过 AstroLink relay 以 240 字节分片、逐片 ACK/超时重发同步给好友。上传时需保持 RingChat 打开。
+- 头像上传：在插件「我的头像」选择 PNG / JPEG → 预览并点击「确认上传」→ 插件用 `thirdpartyapp.launch-qa` 自动打开 RingChat 的 `pages/avatar-sync` 同步页 → 页面发 `ready` → 插件才用 `interconnect.send-qaic-message` 发送 64×64 JPEG 分片 → RingChat 保存并刷新资料头像，再通过 AstroLink relay 以 240 字节分片、逐片 ACK/超时重发同步给好友。
 
 ## Release
 

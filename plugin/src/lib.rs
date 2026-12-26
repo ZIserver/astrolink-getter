@@ -14,7 +14,7 @@ use std::io::Cursor;
 
 use astrobox::psys_host_v4::interconnect;
 use astrobox::psys_host_v4::mass::{self, DataType, SendOptions};
-use astrobox::psys_host_v4::{device, dialog, timer, transport, watchface};
+use astrobox::psys_host_v4::{device, dialog, register, thirdpartyapp, timer, transport, watchface};
 use astrobox::psys_host_v4::ui::{self, Element, ElementType, FlexDirection};
 use base64::engine::general_purpose::STANDARD as BASE64;
 use base64::Engine as _;
@@ -33,7 +33,7 @@ const OFFICIAL_MANAGER_URL: &str =
     "https://abox.run/open?source=resv2&id=canopus_manager&provider=OfficialV2";
 const MANAGER_ID: &str = "canopus_manager";
 const ASTROLINK_FACE_ID: &str = "astrolink115";
-const UA: &str = "AstroLink-Companion/0.1.15";
+const UA: &str = "AstroLink-Companion/0.1.20";
 const PROGRESS_EVENT: &str = "astrolink.getter.progress";
 const RINGCHAT_PACKAGE: &str = "top.zhsdev.ringchat";
 const AVATAR_PROTOCOL: &str = "ringchat.avatar";
@@ -183,6 +183,15 @@ struct State {
     avatar_status: String,
     avatar_error: bool,
     avatar_preview: Option<String>,
+    avatar_pending: Option<Vec<u8>>,
+    avatar_waiting_ready: bool,
+    avatar_wait_started: u32,
+    avatar_queue: Vec<String>,
+    avatar_queue_index: usize,
+    avatar_transfer_id: String,
+    avatar_waiting_ack: bool,
+    avatar_last_sent_tick: u32,
+    avatar_retry_count: u8,
     timer_ticks: u32,
     loaded: bool,
 }
@@ -629,12 +638,47 @@ fn avatar_messages(image_bytes: &[u8]) -> Result<Vec<String>, String> {
     Ok(messages)
 }
 
-async fn upload_avatar() {
-    let (addr, occupied) = with_state(|state| {
-        (
-            state.device_addr.clone(),
-            state.avatar_busy || state.installing || state.busy != 0,
-        )
+fn parse_avatar_control(payload: &str) -> Option<(String, i64, String)> {
+    if payload.len() > 4096 {
+        return None;
+    }
+    let Ok(value) = serde_json::from_str::<serde_json::Value>(payload) else {
+        return None;
+    };
+    if value.get("t").and_then(|v| v.as_str()) != Some(AVATAR_PROTOCOL)
+        || value.get("v").and_then(|v| v.as_u64()) != Some(1)
+    {
+        return None;
+    }
+    let kind = value.get("type").and_then(|v| v.as_str())?.to_string();
+    let n = value.get("n").and_then(|v| v.as_i64()).unwrap_or(-1);
+    let id = value.get("id").and_then(|v| v.as_str()).unwrap_or("").to_string();
+    Some((kind, n, id))
+}
+
+fn reset_avatar_outbox(state: &mut State) {
+    state.avatar_queue.clear();
+    state.avatar_queue_index = 0;
+    state.avatar_transfer_id.clear();
+    state.avatar_waiting_ack = false;
+    state.avatar_retry_count = 0;
+}
+
+async fn avatar_pick_failed(message: String, error: bool) {
+    with_state(|state| {
+        state.avatar_busy = false;
+        state.avatar_waiting_ready = false;
+        state.avatar_progress = None;
+        reset_avatar_outbox(state);
+        state.avatar_status = message;
+        state.avatar_error = error;
+    });
+    render_current().await;
+}
+
+async fn choose_avatar() {
+    let occupied = with_state(|state| {
+        state.avatar_busy || state.installing || state.busy != 0
     });
     if occupied {
         with_state(|state| {
@@ -644,6 +688,7 @@ async fn upload_avatar() {
         render_current().await;
         return;
     }
+    let addr = with_state(|state| state.device_addr.clone());
     if addr.is_empty() {
         with_state(|state| {
             state.avatar_status = "请先在 AstroBox 连接手环".to_string();
@@ -652,6 +697,14 @@ async fn upload_avatar() {
         render_current().await;
         return;
     }
+
+    with_state(|state| {
+        state.avatar_busy = true;
+        state.avatar_progress = None;
+        state.avatar_status = "请选择 PNG / JPEG 图片".to_string();
+        state.avatar_error = false;
+    });
+    render_current().await;
 
     let picked = dialog::pick_file(
         dialog::PickConfig {
@@ -670,96 +723,217 @@ async fn upload_avatar() {
         Ok(picked) => picked,
         Err(error) => {
             let canceled = error.to_ascii_lowercase().contains("cancel");
-            with_state(|state| {
-                state.avatar_status = if canceled {
+            avatar_pick_failed(
+                if canceled {
                     "已取消选择头像".to_string()
                 } else {
                     format!("选择图片失败：{error}")
-                };
-                state.avatar_error = !canceled;
-            });
-            render_current().await;
+                },
+                !canceled,
+            )
+            .await;
             return;
         }
     };
     if picked.data.is_empty() {
+        avatar_pick_failed("未选择头像".to_string(), false).await;
+        return;
+    }
+    let jpeg = match prepare_avatar_jpeg(&picked.data) {
+        Ok(jpeg) => jpeg,
+        Err(error) => {
+            avatar_pick_failed(error, true).await;
+            return;
+        }
+    };
+    if let Err(error) = avatar_messages(&jpeg) {
+        avatar_pick_failed(error, false).await;
+        return;
+    }
+    let preview = format!("data:image/jpeg;base64,{}", BASE64.encode(&jpeg));
+    let kb = ((jpeg.len() as f32 / 1024.0).max(0.1)).round() as u32;
+    with_state(|state| {
+        state.avatar_busy = false;
+        state.avatar_pending = Some(jpeg);
+        state.avatar_preview = Some(preview);
+        state.avatar_progress = None;
+        state.avatar_status = format!("已选择图片 · {kb} KB · 点击「确认上传」后发送");
+        state.avatar_error = false;
+        state.avatar_waiting_ready = false;
+    });
+    render_current().await;
+}
+
+fn cancel_pending_avatar() {
+    with_state(|state| {
+        if state.avatar_busy {
+            return;
+        }
+        state.avatar_pending = None;
+        state.avatar_preview = None;
+        state.avatar_progress = None;
+        state.avatar_status = "已取消上传".to_string();
+        state.avatar_error = false;
+        state.avatar_waiting_ready = false;
+    });
+}
+
+async fn pump_avatar_outbox() {
+    let Some((addr, message, index, total)) = with_state(|state| {
+        if !state.avatar_busy || state.avatar_waiting_ack {
+            return None;
+        }
+        let message = state.avatar_queue.get(state.avatar_queue_index)?.clone();
+        Some((
+            state.device_addr.clone(),
+            message,
+            state.avatar_queue_index,
+            state.avatar_queue.len(),
+        ))
+    }) else {
+        return;
+    };
+    if addr.is_empty() {
+        avatar_pick_failed("连接已断开，请重新连接手环".to_string(), true).await;
+        return;
+    }
+    match interconnect::send_qaic_message(addr, RINGCHAT_PACKAGE.to_string(), message).await {
+        Ok(()) => {
+            with_state(|state| {
+                state.avatar_waiting_ack = true;
+                state.avatar_last_sent_tick = state.timer_ticks;
+                state.avatar_progress = Some(0.05 + 0.93 * (index as f32 / total.max(1) as f32));
+                state.avatar_status = if index == 0 {
+                    "正在发送头像信息…".to_string()
+                } else if index + 1 >= total {
+                    "正在确认头像同步…".to_string()
+                } else {
+                    format!("正在发送头像… {}/{}", index, total.saturating_sub(2))
+                };
+            });
+            render_current().await;
+        }
+        Err(error) => {
+            avatar_pick_failed(
+                format!("发送失败：{error}。请确认手环亮屏并打开同步页面后重试。"),
+                true,
+            )
+            .await;
+        }
+    }
+}
+
+async fn send_pending_avatar() {
+    let (addr, jpeg) = with_state(|state| {
+        (state.device_addr.clone(), state.avatar_pending.clone())
+    });
+    if addr.is_empty() {
+        avatar_pick_failed("连接已断开，请重新连接手环".to_string(), true).await;
+        return;
+    }
+    let Some(jpeg) = jpeg else {
+        avatar_pick_failed("没有待上传的头像，请重新选择图片".to_string(), true).await;
+        return;
+    };
+    let messages = match avatar_messages(&jpeg) {
+        Ok(messages) => messages,
+        Err(error) => {
+            avatar_pick_failed(error, true).await;
+            return;
+        }
+    };
+    let total = messages.len();
+    let transfer_id: String = sha256_hex(&jpeg).chars().take(16).collect();
+    with_state(|state| {
+        state.avatar_busy = true;
+        state.avatar_waiting_ready = false;
+        state.avatar_progress = Some(0.03);
+        state.avatar_status = format!("正在同步头像，共 {} 段…", total.saturating_sub(2));
+        state.avatar_error = false;
+        state.avatar_queue = messages;
+        state.avatar_queue_index = 0;
+        state.avatar_transfer_id = transfer_id;
+        state.avatar_waiting_ack = false;
+        state.avatar_last_sent_tick = state.timer_ticks;
+        state.avatar_retry_count = 0;
+    });
+    render_current().await;
+    pump_avatar_outbox().await;
+}
+
+async fn confirm_avatar_upload() {
+    let (addr, pending, occupied) = with_state(|state| {
+        (
+            state.device_addr.clone(),
+            state.avatar_pending.is_some(),
+            state.avatar_busy || state.installing || state.busy != 0,
+        )
+    });
+    if occupied {
         with_state(|state| {
-            state.avatar_status = "未选择头像".to_string();
+            state.avatar_status = "请等待当前安装或上传完成".to_string();
             state.avatar_error = false;
         });
         render_current().await;
         return;
     }
-
-    with_state(|state| {
-        state.avatar_busy = true;
-        state.avatar_progress = Some(0.0);
-        state.avatar_status = format!("正在处理 {}…", picked.name);
-        state.avatar_error = false;
-    });
-    render_current().await;
-
-    let jpeg = match prepare_avatar_jpeg(&picked.data) {
-        Ok(jpeg) => jpeg,
-        Err(error) => {
-            with_state(|state| {
-                state.avatar_busy = false;
-                state.avatar_progress = None;
-                state.avatar_status = error;
-                state.avatar_error = true;
-            });
-            render_current().await;
-            return;
-        }
-    };
-    let messages = match avatar_messages(&jpeg) {
-        Ok(messages) => messages,
-        Err(error) => {
-            with_state(|state| {
-                state.avatar_busy = false;
-                state.avatar_progress = None;
-                state.avatar_status = error;
-                state.avatar_error = true;
-            });
-            render_current().await;
-            return;
-        }
-    };
-    let preview = format!("data:image/jpeg;base64,{}", BASE64.encode(&jpeg));
-    let total = messages.len();
-    with_state(|state| {
-        state.avatar_preview = Some(preview);
-        state.avatar_progress = Some(0.04);
-        state.avatar_status = format!("正在发送头像，共 {total} 段…");
-    });
-    render_current().await;
-
-    for (index, message) in messages.into_iter().enumerate() {
-        if let Err(error) =
-            interconnect::send_qaic_message(addr.clone(), RINGCHAT_PACKAGE.to_string(), message)
-                .await
-        {
-            with_state(|state| {
-                state.avatar_busy = false;
-                state.avatar_progress = None;
-                state.avatar_status =
-                    format!("发送失败：{error}。请先在环间交流打开应用后重试。");
-                state.avatar_error = true;
-            });
-            render_current().await;
-            return;
-        }
-        let progress = 0.04 + 0.96 * ((index + 1) as f32 / total as f32);
-        with_state(|state| state.avatar_progress = Some(progress));
+    if !pending {
+        with_state(|state| {
+            state.avatar_status = "请先选择头像".to_string();
+            state.avatar_error = false;
+        });
         render_current().await;
+        return;
+    }
+    if addr.is_empty() {
+        avatar_pick_failed("连接已断开，请重新连接手环".to_string(), true).await;
+        return;
     }
 
     with_state(|state| {
-        state.avatar_busy = false;
-        state.avatar_progress = None;
-        state.avatar_status = "头像已发送，请在环间交流中查看。".to_string();
+        state.avatar_busy = true;
+        state.avatar_waiting_ready = false;
+        state.avatar_progress = Some(0.01);
+        state.avatar_status = "正在打开手环「头像同步」页面…".to_string();
         state.avatar_error = false;
     });
+    render_current().await;
+
+    if let Err(error) =
+        register::register_interconnect_recv(addr.clone(), RINGCHAT_PACKAGE.to_string()).await
+    {
+        avatar_pick_failed(format!("注册手环通信失败：{error}"), true).await;
+        return;
+    }
+    let apps = match thirdpartyapp::get_thirdparty_app_list(addr.clone()).await {
+        Ok(apps) => apps,
+        Err(error) => {
+            avatar_pick_failed(format!("读取手环应用列表失败：{error}"), true).await;
+            return;
+        }
+    };
+    let Some(app) = apps
+        .into_iter()
+        .find(|app| app.package_name == RINGCHAT_PACKAGE)
+    else {
+        avatar_pick_failed(
+            "手环未安装「环间交流」快应用，请先安装 0.1.29 或更新版本".to_string(),
+            true,
+        )
+        .await;
+        return;
+    };
+    with_state(|state| {
+        state.avatar_waiting_ready = true;
+        state.avatar_wait_started = state.timer_ticks;
+        state.avatar_progress = Some(0.02);
+        state.avatar_status = "已打开手环同步页面，等待手环确认…".to_string();
+        state.avatar_error = false;
+    });
+    if let Err(error) = thirdpartyapp::launch_qa(addr, app, "pages/avatar-sync".to_string()).await {
+        avatar_pick_failed(format!("打开手环同步页面失败：{error}"), true).await;
+        return;
+    }
     render_current().await;
 }
 
@@ -1205,15 +1379,26 @@ fn avatar_panel(state: &State) -> Element {
         .gap(14)
         .width_full();
     if let Some(uri) = &state.avatar_preview {
-        row.child(
-            Element::new(ElementType::Image, None)
+        // The host IMAGE renderer reads the URL from `content`, not from
+        // a React `src` prop. Put the data URL in `content` and clip it in a
+        // square rounded wrapper so mobile layouts cannot stretch it.
+        let preview = Element::new(ElementType::Div, None)
+            .flex()
+            .align_center()
+            .justify_center()
+            .width(58)
+            .height(58)
+            .radius(29)
+            .border(1, "#3F3F46")
+            .bg("#18181B")
+            .prop("class", "overflow-hidden");
+        preview.child(
+            Element::new(ElementType::Image, Some(uri.as_str()))
                 .width(58)
                 .height(58)
-                .radius(29)
-                .border(1, "#3F3F46")
-                .bg("#18181B")
-                .prop("src", uri.as_str()),
+                .radius(29),
         );
+        row.child(preview);
     } else {
         let placeholder = Element::new(ElementType::Div, None)
             .flex()
@@ -1239,7 +1424,7 @@ fn avatar_panel(state: &State) -> Element {
         "font-semibold tracking-tight",
     ));
     let status = if state.avatar_status.is_empty() {
-        "在环间交流打开后，从手机选择图片上传。"
+        "选择图片并确认后，手环会自动进入头像同步页面。"
     } else {
         state.avatar_status.as_str()
     };
@@ -1257,29 +1442,57 @@ fn avatar_panel(state: &State) -> Element {
         "leading-relaxed",
     ));
     row.child(info);
-    let label = if state.avatar_busy {
-        "发送中…"
-    } else {
-        "选择头像"
-    };
-    let button = Element::new(ElementType::Button, Some(label))
-        .on(ui::Event::Click, "avatar:upload")
-        .padding_top(9)
-        .padding_bottom(9)
-        .padding_left(16)
-        .padding_right(16)
-        .radius(10)
-        .size(12)
-        .prop("class", "font-semibold");
-    row.child(if state.avatar_busy {
-        button
-            .bg("#18181B")
-            .border(1, "#3F3F46")
-            .text_color("#71717A")
-    } else {
-        button.bg("#FAFAFA").border(1, "#FAFAFA").text_color("#09090B")
-    });
     panel.child(row);
+    let actions = Element::new(ElementType::Div, None)
+        .flex()
+        .flex_direction(FlexDirection::Row)
+        .align_center()
+        .justify_end()
+        .gap(8)
+        .width_full();
+    let making_button = |label: &str, event_id: &str, primary: bool| {
+        let button = Element::new(ElementType::Button, Some(label))
+            .on(ui::Event::Click, event_id)
+            .padding_top(9)
+            .padding_bottom(9)
+            .padding_left(14)
+            .padding_right(14)
+            .radius(10)
+            .size(12)
+            .prop("class", "font-semibold");
+        if primary {
+            button
+                .bg("#FAFAFA")
+                .border(1, "#FAFAFA")
+                .text_color("#09090B")
+        } else {
+            button
+                .bg("#18181B")
+                .border(1, "#3F3F46")
+                .text_color("#FAFAFA")
+        }
+    };
+    if state.avatar_busy {
+        actions.child(
+            Element::new(ElementType::Button, Some("处理中…"))
+                .padding_top(9)
+                .padding_bottom(9)
+                .padding_left(14)
+                .padding_right(14)
+                .radius(10)
+                .size(12)
+                .bg("#18181B")
+                .border(1, "#3F3F46")
+                .text_color("#71717A")
+                .prop("class", "font-semibold"),
+        );
+    } else if state.avatar_pending.is_some() {
+        actions.child(making_button("取消", "avatar:cancel", false).flex_grow(1.0));
+        actions.child(making_button("确认上传", "avatar:confirm", true).flex_grow(1.0));
+    } else {
+        actions.child(making_button("选择头像", "avatar:choose", true));
+    }
+    panel.child(actions);
     if let Some(progress) = state.avatar_progress {
         let pct = (progress.clamp(0.0, 1.0) * 100.0).round() as u32;
         panel.child(
@@ -1489,13 +1702,77 @@ impl event::Guest for Component {
     async fn on_event(event_type: event::EventType, event_payload: String) -> String {
         if let event::EventType::Timer = event_type {
             if event_payload.contains("astrolink-refresh") {
-                let (waiting, need_probe) = with_state(|state| {
+                let (waiting, need_probe, avatar_timed_out, avatar_fallback_send, avatar_resend, avatar_finished) = with_state(|state| {
                     state.timer_ticks = state.timer_ticks.wrapping_add(1);
                     let need_probe = !state.device_addr.is_empty()
                         && state.firmware.is_empty()
                         && state.timer_ticks % 3 == 0;
                     let waiting = state.device_addr.is_empty() || state.model == Model::Unknown;
-                    (waiting, need_probe)
+                    let avatar_timed_out = state.avatar_busy
+                        && state.avatar_waiting_ready
+                        && state
+                            .timer_ticks
+                            .wrapping_sub(state.avatar_wait_started)
+                            >= 15;
+                    let mut avatar_fallback_send = false;
+                    let mut avatar_finished = false;
+                    if avatar_timed_out {
+                        state.avatar_waiting_ready = false;
+                        state.avatar_busy = false;
+                        state.avatar_progress = None;
+                        reset_avatar_outbox(state);
+                        state.avatar_status =
+                            "等待手环同步页面响应超时，请确认手环亮屏并打开环间交流后重试。"
+                                .to_string();
+                        state.avatar_error = true;
+                    } else if state.avatar_busy
+                        && state.avatar_waiting_ready
+                        && state
+                            .timer_ticks
+                            .wrapping_sub(state.avatar_wait_started)
+                            >= 3
+                    {
+                        // launch-qa returning Ok only means the packet was queued.
+                        // If the quickapp did not report ready yet, still send the
+                        // header: the app-level receiver will route to the sync page.
+                        state.avatar_waiting_ready = false;
+                        state.avatar_status = "同步页面暂未响应，正在直接发送头像…".to_string();
+                        avatar_fallback_send = true;
+                    }
+                    let mut avatar_resend = false;
+                    if state.avatar_busy
+                        && state.avatar_waiting_ack
+                        && state.timer_ticks.wrapping_sub(state.avatar_last_sent_tick) >= 1
+                    {
+                        if state.avatar_retry_count >= 1 {
+                            // Some phone AB builds accept quickapp -> plugin
+                            // messages without forwarding them. Do not block
+                            // forever on ACK: after one resend advance to the
+                            // next evenly-paced message. RingChat's receiver
+                            // is idempotent, so a late ACK is still harmless.
+                            state.avatar_waiting_ack = false;
+                            state.avatar_retry_count = 0;
+                            let next = state.avatar_queue_index + 1;
+                            if next >= state.avatar_queue.len() {
+                                state.avatar_busy = false;
+                                state.avatar_progress = None;
+                                state.avatar_pending = None;
+                                state.avatar_status =
+                                    "头像已发送，请在手环同步页面查看结果。".to_string();
+                                state.avatar_error = false;
+                                avatar_finished = true;
+                                reset_avatar_outbox(state);
+                            } else {
+                                state.avatar_queue_index = next;
+                                avatar_resend = true;
+                            }
+                        } else {
+                            state.avatar_waiting_ack = false;
+                            state.avatar_retry_count = state.avatar_retry_count.saturating_add(1);
+                            avatar_resend = true;
+                        }
+                    }
+                    (waiting, need_probe, avatar_timed_out, avatar_fallback_send, avatar_resend, avatar_finished)
                 });
                 if waiting {
                     refresh().await;
@@ -1503,8 +1780,18 @@ impl event::Guest for Component {
                 if need_probe {
                     probe_device_identity().await;
                 }
-                if waiting && !need_probe {
+                if avatar_timed_out || avatar_finished || (waiting && !need_probe) {
                     render_current().await;
+                }
+                if avatar_fallback_send {
+                    wit_bindgen::spawn(async {
+                        send_pending_avatar().await;
+                    });
+                }
+                if avatar_resend {
+                    wit_bindgen::spawn(async {
+                        pump_avatar_outbox().await;
+                    });
                 }
             }
             return String::new();
@@ -1524,6 +1811,84 @@ impl event::Guest for Component {
                 }
             }
         }
+        if let event::EventType::InterconnectMessage = event_type {
+            match parse_avatar_control(&event_payload) {
+                Some((kind, _, _)) if kind == "ready" => {
+                    println!("头像同步页面已就绪");
+                    let start = with_state(|state| {
+                        if state.avatar_busy
+                            && state.avatar_waiting_ready
+                            && state.avatar_pending.is_some()
+                        {
+                            state.avatar_waiting_ready = false;
+                            true
+                        } else {
+                            false
+                        }
+                    });
+                    if start {
+                        wit_bindgen::spawn(async {
+                            send_pending_avatar().await;
+                        });
+                    }
+                }
+                Some((kind, n, id)) if kind == "ack" => {
+                    let outcome = with_state(|state| {
+                        if !state.avatar_busy || !state.avatar_waiting_ack {
+                            return 0;
+                        }
+                        if n < 0 || n as usize != state.avatar_queue_index {
+                            return 0;
+                        }
+                        if id != state.avatar_transfer_id {
+                            return 0;
+                        }
+                        state.avatar_waiting_ack = false;
+                        state.avatar_retry_count = 0;
+                        state.avatar_queue_index += 1;
+                        if state.avatar_queue_index >= state.avatar_queue.len() {
+                            state.avatar_busy = false;
+                            state.avatar_waiting_ready = false;
+                            state.avatar_progress = None;
+                            state.avatar_pending = None;
+                            state.avatar_status =
+                                "头像已发送，请在手环同步页面查看结果。".to_string();
+                            state.avatar_error = false;
+                            reset_avatar_outbox(state);
+                            2
+                        } else {
+                            1
+                        }
+                    });
+                    if outcome == 2 {
+                        render_current().await;
+                    } else if outcome == 1 {
+                        wit_bindgen::spawn(async {
+                            pump_avatar_outbox().await;
+                        });
+                    }
+                }
+                Some((kind, _, _)) if kind == "cancel" => {
+                    let changed = with_state(|state| {
+                        if state.avatar_busy && state.avatar_waiting_ready {
+                            state.avatar_waiting_ready = false;
+                            state.avatar_busy = false;
+                            state.avatar_progress = None;
+                            reset_avatar_outbox(state);
+                            state.avatar_status = "已取消同步，可重新确认上传。".to_string();
+                            state.avatar_error = false;
+                            true
+                        } else {
+                            false
+                        }
+                    });
+                    if changed {
+                        render_current().await;
+                    }
+                }
+                _ => {}
+            }
+        }
         String::new()
     }
 
@@ -1541,9 +1906,16 @@ impl event::Guest for Component {
             dialog::open_url(OFFICIAL_MANAGER_URL);
             with_state(|state| state.message = "已打开官方下载页".to_string());
             render_current().await;
-        } else if event_id == "avatar:upload" {
+        } else if event_id == "avatar:choose" {
             wit_bindgen::spawn(async {
-                upload_avatar().await;
+                choose_avatar().await;
+            });
+        } else if event_id == "avatar:cancel" {
+            cancel_pending_avatar();
+            render_current().await;
+        } else if event_id == "avatar:confirm" {
+            wit_bindgen::spawn(async {
+                confirm_avatar_upload().await;
             });
         } else if let Some(rest) = event_id.strip_prefix("get:") {
             if let Ok(index) = rest.parse::<usize>() {
