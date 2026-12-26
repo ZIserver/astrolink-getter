@@ -33,7 +33,7 @@ const OFFICIAL_MANAGER_URL: &str =
     "https://abox.run/open?source=resv2&id=canopus_manager&provider=OfficialV2";
 const MANAGER_ID: &str = "canopus_manager";
 const ASTROLINK_FACE_ID: &str = "astrolink115";
-const UA: &str = "AstroLink-Companion/0.1.21";
+const UA: &str = "AstroLink-Companion/0.1.22";
 const PROGRESS_EVENT: &str = "astrolink.getter.progress";
 const RINGCHAT_PACKAGE: &str = "top.zhsdev.ringchat";
 const AVATAR_PROTOCOL: &str = "ringchat.avatar";
@@ -937,7 +937,7 @@ async fn confirm_avatar_upload() {
         .find(|app| app.package_name == RINGCHAT_PACKAGE)
     else {
         avatar_pick_failed(
-            "手环未安装「环间交流」快应用，请先安装 0.1.29 或更新版本".to_string(),
+            "手环未安装「环聊」快应用，请先安装 0.1.29 或更新版本".to_string(),
             true,
         )
         .await;
@@ -1122,7 +1122,7 @@ fn brand_header(connected: bool) -> Element {
         .gap(2)
         .flex_grow(1.0);
     titles.child(ui_text(
-        "环间交流配套插件",
+        "环聊配套插件",
         18,
         "#FAFAFA",
         "font-semibold tracking-tight",
@@ -1732,7 +1732,7 @@ impl lifecycle::Guest for Component {
         if !addr.is_empty() {
             wit_bindgen::spawn(async move { probe_device_identity().await; });
         }
-        println!("环间交流配套插件已加载");
+        println!("环聊配套插件已加载");
     }
 }
 
@@ -1760,7 +1760,7 @@ impl event::Guest for Component {
                         state.avatar_progress = None;
                         reset_avatar_outbox(state);
                         state.avatar_status =
-                            "等待手环同步页面响应超时，请确认手环亮屏并打开环间交流后重试。"
+                            "等待手环同步页面响应超时，请确认手环亮屏并打开环聊后重试。"
                                 .to_string();
                         state.avatar_error = true;
                     } else if state.avatar_busy
@@ -1972,7 +1972,7 @@ impl event::Guest for Component {
     async fn on_card_render(card_id: String) {
         let text = with_state(|state| {
             if state.items.is_empty() {
-                "环间交流配套插件".to_string()
+                "环聊配套插件".to_string()
             } else {
                 format!("{} 项可用", state.items.iter().filter(|item| item.matches(state.model)).count())
             }

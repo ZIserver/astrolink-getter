@@ -1,4 +1,4 @@
-# 环间交流配套插件（AstroBox API Level 4）
+# 环聊配套插件（AstroBox API Level 4）
 
 Apple × Vercel 风格深色 UI，在线读取自建源，下载并通过 `mass.send` 直接安装 Canopus 魔改的模块管理器与环上交流魔改的 AstroLink。
 

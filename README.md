@@ -1,6 +1,6 @@
-# 环间交流配套插件 · 数据源
+# 环聊配套插件 · 数据源
 
-AstroBox 插件 **环间交流配套插件** 的自建数据源。
+AstroBox 插件 **环聊配套插件** 的自建数据源。
 
 - 索引：`https://raw.githubusercontent.com/ZIserver/astrolink-getter/main/index.json`
 - 文件：`https://raw.githubusercontent.com/ZIserver/astrolink-getter/main/<file>`
