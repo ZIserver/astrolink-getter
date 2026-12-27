@@ -33,7 +33,7 @@ const OFFICIAL_MANAGER_URL: &str =
     "https://abox.run/open?source=resv2&id=canopus_manager&provider=OfficialV2";
 const MANAGER_ID: &str = "canopus_manager";
 const ASTROLINK_FACE_ID: &str = "astrolink115";
-const UA: &str = "AstroLink-Companion/0.1.23";
+const UA: &str = "AstroLink-Companion/0.1.24";
 const PROGRESS_EVENT: &str = "astrolink.getter.progress";
 const RINGCHAT_PACKAGE: &str = "top.zhsdev.ringchat";
 const AVATAR_PROTOCOL: &str = "ringchat.avatar";
@@ -194,6 +194,9 @@ struct State {
     avatar_retry_count: u8,
     timer_ticks: u32,
     loaded: bool,
+    /// 有一次 DeviceInfo 请求正在等回包。没有这个标志时 timer 每 3 秒
+    /// 都会再发一次，权限弹窗会把它们叠在一起。
+    probing: bool,
 }
 
 static STATE: Mutex<Option<State>> = Mutex::new(None);
@@ -287,7 +290,7 @@ fn parse_index(bytes: &[u8]) -> Result<Vec<Item>, String> {
     Ok(items)
 }
 
-async fn refresh() {
+async fn refresh_device() -> bool {
     // Query the device list first. When no band is connected, publish that
     // state and return immediately: never block on HTTP/index loading just to
     // render the disconnected page.
@@ -305,6 +308,7 @@ async fn refresh() {
         if !same_device || !connected {
             state.firmware.clear();
             state.model = model;
+            state.probing = false;
         } else if state.model == Model::Unknown {
             state.model = model;
         }
@@ -317,10 +321,10 @@ async fn refresh() {
         }
         state.loaded = true;
     });
-    if !connected {
-        return;
-    }
+    connected
+}
 
+async fn refresh_index() {
     let mut fetched: Option<Vec<Item>> = None;
     let mut error = String::new();
     for base in ROOTS {
@@ -353,6 +357,21 @@ async fn refresh() {
     });
 }
 
+async fn refresh() {
+    if !refresh_device().await {
+        return;
+    }
+    // 读固件放在 index HTTP 之前：在线源慢/挂住时不能连带把固件读取卡住。
+    // 调用方（timer 的 waiting 分支、on_load）本来就要读固件；已有在途请求时不重复发。
+    if with_state(|state| state.firmware.is_empty() && !state.probing) {
+        // 用 spawn 让探针和 index HTTP 并发跑：等权限弹窗时在线列表也照常出来。
+        wit_bindgen::spawn(async {
+            probe_device_identity().await;
+        });
+    }
+    refresh_index().await;
+}
+
 async fn manual_refresh() {
     let blocked = with_state(|state| state.installing || state.busy != 0 || state.avatar_busy);
     if blocked {
@@ -365,6 +384,11 @@ async fn manual_refresh() {
     with_state(|state| state.message = "正在刷新设备与在线源…".to_string());
     render_current().await;
     refresh().await;
+    // refresh() 只在 firmware 为空时补探；手动刷新总是重新读一次，否则
+    // （同一个地址）读到过一次固件以后就再也不会更新固件版本。
+    if with_state(|state| !state.device_addr.is_empty()) {
+        probe_device_identity().await;
+    }
     with_state(|state| {
         if state.message == "正在刷新设备与在线源…" {
             state.message.clear();
@@ -1702,20 +1726,39 @@ async fn render_current() {
 }
 
 async fn probe_device_identity() {
-    let addr = with_state(|state| state.device_addr.clone());
+    let addr = with_state(|state| {
+        if state.probing || state.device_addr.is_empty() {
+            return String::new();
+        }
+        state.probing = true;
+        state.device_addr.clone()
+    });
     if addr.is_empty() {
         return;
     }
-    if let Some((model, firmware)) = query_device_identity(&addr).await {
-        with_state(|state| {
-            let detected = refine_model(state.model, &model);
-            if detected != Model::Unknown {
-                state.model = detected;
-            }
-            if !firmware.is_empty() {
-                state.firmware = firmware;
-            }
-        });
+    let answer = query_device_identity(&addr).await;
+    let changed = with_state(move |state| {
+        if state.device_addr != addr {
+            // 设备已经换了：旧设备的响应不能写进新设备的 state（refresh 已重置 probing）。
+            return false;
+        }
+        state.probing = false;
+        let Some((model, firmware)) = answer else {
+            return false;
+        };
+        let mut changed = false;
+        let detected = refine_model(state.model, &model);
+        if detected != Model::Unknown && detected != state.model {
+            state.model = detected;
+            changed = true;
+        }
+        if !firmware.is_empty() && state.firmware != firmware {
+            state.firmware = firmware;
+            changed = true;
+        }
+        changed
+    });
+    if changed {
         render_current().await;
     }
 }
@@ -1724,13 +1767,15 @@ struct Component;
 
 impl lifecycle::Guest for Component {
     async fn on_load() {
-        refresh().await;
+        let connected = refresh_device().await;
         // on_load may run just before the host's connected-device list catches up;
         // poll until the device appears instead of requiring a manual reopen.
         timer::set_interval(1000, "astrolink-refresh");
-        let addr = with_state(|state| state.device_addr.clone());
-        if !addr.is_empty() {
+        if connected {
+            // 先把探针放出去，再拉在线源：index HTTP 慢不应拖住固件读取。
             wit_bindgen::spawn(async move { probe_device_identity().await; });
+            refresh_index().await;
+            render_current().await;
         }
         println!("环聊同步器已加载");
     }
@@ -1738,12 +1783,29 @@ impl lifecycle::Guest for Component {
 
 impl event::Guest for Component {
     async fn on_event(event_type: event::EventType, event_payload: String) -> String {
+        if let event::EventType::DeviceAction = event_type {
+            // 断开、重连、换手环都会改变 device_addr / firmware；以前只处理
+            // Timer/PluginMessage/InterconnectMessage，固件读到一次后就不再刷新。
+            with_state(|state| {
+                state.device_addr.clear();
+                state.model = Model::Unknown;
+                state.firmware.clear();
+                state.probing = false;
+            });
+            wit_bindgen::spawn(async {
+                refresh().await;
+                probe_device_identity().await;
+                render_current().await;
+            });
+            return String::new();
+        }
         if let event::EventType::Timer = event_type {
             if event_payload.contains("astrolink-refresh") {
                 let (waiting, need_probe, avatar_timed_out, avatar_fallback_send, avatar_resend, avatar_finished) = with_state(|state| {
                     state.timer_ticks = state.timer_ticks.wrapping_add(1);
                     let need_probe = !state.device_addr.is_empty()
                         && state.firmware.is_empty()
+                        && !state.probing
                         && state.timer_ticks % 3 == 0;
                     let waiting = state.device_addr.is_empty() || state.model == Model::Unknown;
                     let avatar_timed_out = state.avatar_busy
@@ -1816,7 +1878,12 @@ impl event::Guest for Component {
                     refresh().await;
                 }
                 if need_probe {
-                    probe_device_identity().await;
+                    // 上面的 refresh 可能已经把固件读回来了（或已有在途探针）。
+                    if with_state(|state| {
+                        !state.device_addr.is_empty() && state.firmware.is_empty() && !state.probing
+                    }) {
+                        probe_device_identity().await;
+                    }
                 }
                 if avatar_timed_out || avatar_finished || (waiting && !need_probe) {
                     render_current().await;
