@@ -383,11 +383,13 @@ async fn manual_refresh() {
     }
     with_state(|state| state.message = "正在刷新设备与在线源…".to_string());
     render_current().await;
-    refresh().await;
-    // refresh() 只在 firmware 为空时补探；手动刷新总是重新读一次，否则
-    // （同一个地址）读到过一次固件以后就再也不会更新固件版本。
-    if with_state(|state| !state.device_addr.is_empty()) {
-        probe_device_identity().await;
+    // 手动刷新总是重新读一次固件。旧版的 refresh() 只拉设备列表和在线源，
+    // 同地址时也不会清 firmware，所以点刷新并不会重新发 DeviceInfo 请求。
+    if refresh_device().await {
+        wit_bindgen::spawn(async {
+            probe_device_identity().await;
+        });
+        refresh_index().await;
     }
     with_state(|state| {
         if state.message == "正在刷新设备与在线源…" {
