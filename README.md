@@ -15,6 +15,8 @@ AstroBox 插件 **环聊同步器** 的自建数据源。
   `downloads/Canopus-Installer-xiaomi-band-9-3.1.35.face`，365,004 B，安装时 watchface id 写为 `canopus_manager`。
 - AstroLink（环上交流魔改）：按机型分 5 个 `.canopus` 包：
 
+> 0.1.27：降低后台耗电——模块定时器由 100ms 降到 250ms（4Hz），各协议超时按实际时间重新换算；空闲不再遍历上传目录，手机链路状态改为每秒采样一次。保留 BLE 常驻扫描，后台即时收消息不变。
+>
 > 0.1.26：小米手环 10 Pro 补入 4.103.060（2026-12-21 发布的 p67cn 4.103.060）强制候选试编译；与 4.103.053 一样尚未完成符号恢复，**不要直接用于真机**。
 >
 > 0.1.25：小米手环 11 换用上游 `leset0ng/astrolink` `2fa87d1` 的 4.100.211 ABI（.211 libuv/async 偏移已复核；上游记录真机验证通过），并新增 4.100.230（Canopus 4.100.230 符号包 + .211 家族布局，静态恢复、构建级验证）；10 Pro 的 4.103.053 仍是候选试编译。
@@ -27,11 +29,11 @@ AstroBox 插件 **环聊同步器** 的自建数据源。
 
 | 机型 | 文件 | 大小 | targets |
 |---|---|---:|---|
-| 小米手环 9 / NFC | `downloads/xiaomi-band-9/astrolink-0.1.26.canopus` | 293,888 B | 3.1.32, 3.1.35 |
-| 小米手环 9 Pro | `downloads/xiaomi-band-9-pro/astrolink-0.1.26.canopus` | 147,968 B | 3.1.190 |
-| 小米手环 10 | `downloads/xiaomi-band-10/astrolink-0.1.26.canopus` | 276,480 B | 3.1.28, 3.1.33 |
-| 小米手环 10 Pro | `downloads/xiaomi-band-10-pro/astrolink-0.1.26.canopus` | 551,936 B | 3.101.036, 3.101.043, 4.103.053*, 4.103.060* |
-| 小米手环 11 | `downloads/xiaomi-band-11/astrolink-0.1.26.canopus` | 688,128 B | 4.100.139, 4.100.155, 4.100.179, 4.100.211, 4.100.230 |
+| 小米手环 9 / NFC | `downloads/xiaomi-band-9/astrolink-0.1.27.canopus` | 293,888 B | 3.1.32, 3.1.35 |
+| 小米手环 9 Pro | `downloads/xiaomi-band-9-pro/astrolink-0.1.27.canopus` | 147,968 B | 3.1.190 |
+| 小米手环 10 | `downloads/xiaomi-band-10/astrolink-0.1.27.canopus` | 276,480 B | 3.1.28, 3.1.33 |
+| 小米手环 10 Pro | `downloads/xiaomi-band-10-pro/astrolink-0.1.27.canopus` | 551,936 B | 3.101.036, 3.101.043, 4.103.053*, 4.103.060* |
+| 小米手环 11 | `downloads/xiaomi-band-11/astrolink-0.1.27.canopus` | 688,128 B | 4.100.139, 4.100.155, 4.100.179, 4.100.211, 4.100.230 |
 
 `*` 4.103.053 / 4.103.060 仍为强制候选试编译，未真机验证（4.103.060 是 2026-12-21 新发布的固件）。4.100.211 已换用上游 leset0ng/astrolink 的 ABI；4.100.230 为静态恢复 + 构建级验证，未真机验证。
 
@@ -59,3 +61,4 @@ Supervisor / Manager，按上游的 AGPL-3.0-only 发布（Supervisor、Manager�
 - 修改：Band 9 Manager 概览页名 `Zopus` → `Canopus`；安装表盘标题改为 `Canopus Installer`，
   并基于该源码重新构建安装表盘（SHA-256 `41ece1f0b58d2e21972e72c7694f80e79a8b623c8e3ade6a250abb3add85cd48`）。
 - 许可证：https://github.com/ZIserver/Canopus/blob/zopus/band9-3.1.35/LICENSE
+- 2026-12-29：AstroLink 0.1.27 / 71 后台耗电优化（保留常驻扫描）。
