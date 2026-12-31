@@ -140,7 +140,7 @@ npm run test:ui
 
 - `cargo test -p astrolink-getter-core`：**9/9** 通过（schema 2 fixture、机型识别、精确 target 匹配、JPEG 压缩、分段协议、控制消息解析）。
 - `wasm-tools validate plugin.wasm`：通过；`component wit` 确认 world 导入 `astrobox:psys-web-v5/host`、`astrobox:psys-host-v4/queue`、`.../mass`、`.../watchface`、`.../interconnect` 等，导出 `astrobox:psys-web-v5/backend`。
-- `scripts/verify_abp.py`：通过；包大小 **358,297 B**，SHA-256 **`6ee2860c8fefe10676e66c35527218fe3343157ef765af532142751967a51afc`**，`index.html` 36,613 B 且自包含（无外部 script/link）。组件 964,437 B，zip 内 `plugin.wasm`。
+- `scripts/verify_abp.py`：通过；包大小 **358,280 B**，SHA-256 **`a2bc49d5aa6f88724f46d281df2b51a084e3a571e51d8314da38cfb943ed0494`**，`index.html` 36,445 B 且自包含（无外部 script/link）。组件 964,437 B，zip 内 `plugin.wasm`。
 - Playwright 模拟宿主（`tests/ui/`，**31/31**）：用真实 Web SDK 握手（`MessageChannel` + session）、真实构建出的 `index.html`、`sandbox="allow-scripts"` iframe，模拟标签页切换、`state.changed`/`queue.task` 风格的进度、MASS 进度、头像 choose/confirm、离线、浅色和 390px 窄屏。**这是模拟宿主的 Web IPC/界面测试，不是 AstroBox 宿主测试。**
 - **旧宿主导入尝试（2026-12-26）**：通过本机 AstroBox **2.2.6** 的「添加资源文件」选了这份 `.abp` 三次，均弹出通用的「插件安装失败」提示；`plugins/` 下没有生成新目录，旧版 v4 插件的 manifest 也没变。旧宿主没有给出更细的错误。2.2.6 release 只列到 API Level 4，启动日志里所有插件都是 `wasmtime 48` / `api level 4`，因此这个 v5 包预期会被 `api_level=5` 挡住，等有 API Level 5 的宿主再复测。
 - **未完成**：真实 API Level 5 AstroBox 导入/启用/打开；真实 `queue.enqueuePackage(canopus)` 安装；真实手环上的模块启用/重启；真实 BLE 头像传输。本机当时也没有已连接的受支持手环。
