@@ -5,7 +5,7 @@
 
 > 旧版源码和成品原样保留在 [`../astrolink-getter/`](../plugin/README.md)。  
 > 新版显示名沿用「环聊同步器」，不再带 v5 后缀；id 是 `ziserver.astrolink-getter.v5`，目录和包文件名仍带 v5 只用于开发区分。
-> 2026-12-31 已同步 v4 `0.1.24` 的改名、DeviceInfo 探针/刷新/DeviceAction 修复，以及 `0.1.28` 的在线索引数据（当前版本 `0.2.1`）。
+> 2026-12-31 已同步 v4 `0.1.24` 的改名、DeviceInfo 探针/刷新/DeviceAction 修复，以及 `0.1.28` 的在线索引数据（当前版本 `0.2.2`）。
 
 **当前证据等级：构建级 + 静态级 + 模拟宿主 UI 级，未在 API Level 5 宿主和真机上验证。** 详见下方「验证记录」。
 
@@ -15,7 +15,7 @@
 
 | 项目 | v4（旧） | v5（本目录） |
 |---|---|---|
-| 版本 / 名称 | `0.1.24` · 环聊同步器 | `0.2.1` · 环聊同步器 |
+| 版本 / 名称 | `0.1.24` · 环聊同步器 | `0.2.2` · 环聊同步器 |
 | 插件接口 | `psys-world-v4`，导出 `lifecycle` / `event`，UI 回调 `on-ui-render` | `psys-world-v5`，导出 `astrobox:psys-web-v5/backend` 的 `on-load` / `on-event` / `on-web-request` |
 | 界面 | Rust `Element` 树 + `ui.render` | 沙箱 iframe 中的单文件 HTML，使用 Web SDK；安装 / 头像两个标签页 |
 | 宿主 → UI | 每次 `ui.render` 重绘 | `state.get` 取快照 + `state.changed` 推送（带递增 `revision` 防旧响应覆盖新状态） |
@@ -90,7 +90,7 @@ plugin-v5/
 ├── scripts/verify_abp.py    .abp 结构/清单/自包含 HTML/组件 magic 检查
 ├── tests/ui/                Playwright 模拟宿主 Web IPC + UI 检查（28 项）
 ├── previews/                模拟宿主渲染截图（不是真机截图）
-├── dist/astrolink-getter-v5-0.2.1.abp   ← 成品
+├── dist/astrolink-getter-v5-0.2.2.abp   ← 成品
 ├── plugin.wasm             打包时复制进 .abp 的组件（由 Cargo 产物复制）
 └── README.md
 ```
@@ -108,7 +108,7 @@ plugin-v5/
 ```powershell
 # 在本目录
 powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\build.ps1
-# 产物 dist\astrolink-getter-v5-0.2.1.abp；脚本同时做 core 测试和 ABP 检查
+# 产物 dist\astrolink-getter-v5-0.2.2.abp；脚本同时做 core 测试和 ABP 检查
 ```
 
 脚本内部依次做：
@@ -119,7 +119,7 @@ cargo test -p astrolink-getter-core --quiet            # 9 个纯逻辑测试
 cargo build --locked --release --target wasm32-wasip2
 Copy-Item target\wasm32-wasip2\release\astrolink_getter_v5.wasm plugin.wasm -Force
 npm run package                                        # Vite 单文件内联 + astrobox-pack
-python scripts\verify_abp.py dist\astrolink-getter-v5-0.2.1.abp
+python scripts\verify_abp.py dist\astrolink-getter-v5-0.2.2.abp
 ```
 
 `npm run package` 使用固定版本的 Vite + `vite-plugin-singlefile`，把 `web/index.html`、`main.js`、`style.css` 和 SDK 打成包内唯一的 `index.html`，再由 `astrobox-pack` 收集 `manifest.json` / `icon.png` / `plugin.wasm` / `index.html`。`node_modules/`、`target/`、`core/target/` 都是可再生构建产物，不是交付物。
@@ -140,7 +140,7 @@ npm run test:ui
 
 - `cargo test -p astrolink-getter-core`：**9/9** 通过（schema 2 fixture、机型识别、精确 target 匹配、JPEG 压缩、分段协议、控制消息解析）。
 - `wasm-tools validate plugin.wasm`：通过；`component wit` 确认 world 导入 `astrobox:psys-web-v5/host`、`astrobox:psys-host-v4/queue`、`.../mass`、`.../watchface`、`.../interconnect` 等，导出 `astrobox:psys-web-v5/backend`。
-- `scripts/verify_abp.py`：通过；包大小 **358,281 B**，SHA-256 **`63ee37f19fae8d75c98a4a23455cc6dab53d651c2e31e7fab2763a6cf2612de3`**，`index.html` 36,445 B 且自包含（无外部 script/link）。组件 964,437 B，zip 内 `plugin.wasm`。
+- `scripts/verify_abp.py`：通过；包大小 **358,297 B**，SHA-256 **`6ee2860c8fefe10676e66c35527218fe3343157ef765af532142751967a51afc`**，`index.html` 36,613 B 且自包含（无外部 script/link）。组件 964,437 B，zip 内 `plugin.wasm`。
 - Playwright 模拟宿主（`tests/ui/`，**31/31**）：用真实 Web SDK 握手（`MessageChannel` + session）、真实构建出的 `index.html`、`sandbox="allow-scripts"` iframe，模拟标签页切换、`state.changed`/`queue.task` 风格的进度、MASS 进度、头像 choose/confirm、离线、浅色和 390px 窄屏。**这是模拟宿主的 Web IPC/界面测试，不是 AstroBox 宿主测试。**
 - **旧宿主导入尝试（2026-12-26）**：通过本机 AstroBox **2.2.6** 的「添加资源文件」选了这份 `.abp` 三次，均弹出通用的「插件安装失败」提示；`plugins/` 下没有生成新目录，旧版 v4 插件的 manifest 也没变。旧宿主没有给出更细的错误。2.2.6 release 只列到 API Level 4，启动日志里所有插件都是 `wasmtime 48` / `api level 4`，因此这个 v5 包预期会被 `api_level=5` 挡住，等有 API Level 5 的宿主再复测。
 - **未完成**：真实 API Level 5 AstroBox 导入/启用/打开；真实 `queue.enqueuePackage(canopus)` 安装；真实手环上的模块启用/重启；真实 BLE 头像传输。本机当时也没有已连接的受支持手环。

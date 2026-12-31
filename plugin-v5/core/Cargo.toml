@@ -1,6 +1,6 @@
 [package]
 name = "astrolink-getter-core"
-version = "0.2.1"
+version = "0.2.2"
 edition = "2024"
 description = "Pure data, target matching and avatar encoding logic for the HuanLiao companion v5 plugin"
 license = "MIT"
