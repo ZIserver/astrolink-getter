@@ -1,0 +1,39 @@
+package astrobox:psys-web-v5;
+
+interface host {
+    /// Broadcast a JSON value to open web frontends of this plugin.
+    emit: func(topic: string, payload: string) -> result<_, string>;
+}
+
+/// Registration without the removed legacy UI card interface.
+interface register {
+    record transport-recv-filter {
+        xiaomi-vela-v5-channel-id: u32,
+        xiaomi-vela-v5-protobuf-typeid: u32,
+    }
+    enum provider-type { url, custom }
+
+    register-transport-recv: async func(addr: string, filter: transport-recv-filter) -> result<_, string>;
+    register-interconnect-recv: async func(addr: string, pkg-name: string) -> result<_, string>;
+    register-deeplink-action: async func() -> result<_, string>;
+    register-provider: async func(name: string, provider-type: provider-type) -> result<_, string>;
+}
+
+interface backend {
+    on-load: async func() -> result<_, string>;
+
+    enum event-type {
+        plugin-message,
+        interconnect-message,
+        device-action,
+        provider-action,
+        deeplink-action,
+        transport-packet,
+        timer,
+    }
+
+    on-event: async func(kind: event-type, payload: string);
+
+    /// All bodies are JSON text. An error becomes a rejected promise in the web SDK.
+    on-web-request: async func(method: string, payload: string) -> result<string, string>;
+}

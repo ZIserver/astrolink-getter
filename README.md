@@ -6,6 +6,12 @@ AstroBox 插件 **环聊同步器** 的自建数据源。
 - 文件：`https://raw.githubusercontent.com/ZIserver/astrolink-getter/main/<file>`
 - 官方 Canopus 管理器：`https://abox.run/open?source=resv2&id=canopus_manager&provider=OfficialV2`
 
+## API Level 5 重构版
+
+- 源码：`plugin-v5/`，说明见 [plugin-v5/README.md](plugin-v5/README.md)
+- 成品：`astrolink-getter-v5-0.2.1.abp`（需要支持 API Level 5 的 AstroBox）
+- 通过 `queue.enqueuePackage(resType: "canopus")` 直接安装 AstroLink 的 `.canopus`，不再下载它的安装表盘；`canopus_manager` 激活表盘仍需保留。
+
 ## index.json schema 2
 
 每个 item 的 `models` 是适用机型（`xiaomi-band-9` / `xiaomi-band-9-pro` / `xiaomi-band-10` / `xiaomi-band-10-pro` / `xiaomi-band-11`）。
@@ -51,6 +57,7 @@ AstroBox 插件 **环聊同步器** 的自建数据源。
 
 - `v2026.12.20`：插件 `astrolink-getter-0.1.3.abp` + 5 个机型包 + all 包。
 - `v2026.12.27`：AstroLink 0.1.25 / 69（手环 11 新增 4.100.211 上游 ABI、4.100.230）与 0.1.26 / 70（手环 10 Pro 补入 4.103.060 候选试编译）。
+- `2026-12-31`：插件 v5 重构版 `astrolink-getter-v5-0.2.1.abp`（API Level 5、`.canopus` 队列直装）。
 
 ## Canopus 安装器源码（AGPL-3.0-only）
 

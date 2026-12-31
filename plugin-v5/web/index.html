@@ -1,0 +1,151 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="color-scheme" content="dark light">
+  <title>环聊同步器</title>
+  <link rel="stylesheet" href="./style.css">
+</head>
+<body>
+  <div id="app">
+    <div class="shell">
+      <div id="transportError" class="transport-error" role="alert" hidden></div>
+
+      <header class="top">
+        <div class="brand-mark" aria-hidden="true">A</div>
+        <div class="brand-text">
+          <h1>环聊同步器</h1>
+          <p class="brand-kicker">
+            ASTROLINK <span class="dot">/</span> COMPANION
+          </p>
+        </div>
+        <div id="connectionPill" class="status-pill" data-connected="false" aria-live="polite">
+          <span class="status-dot" aria-hidden="true"></span>
+          <span id="connectionText">读取中</span>
+        </div>
+      </header>
+
+      <section class="hero" aria-labelledby="heroTitle">
+        <h2 id="heroTitle">安装 AstroLink</h2>
+        <p>按手环与固件匹配，直接安装 <code>.canopus</code> 模块。</p>
+      </section>
+
+      <section id="statePanel" class="state-panel surface" data-loading="false" aria-live="polite">
+        <p id="stateKicker" class="state-kicker">正在连接</p>
+        <h2 id="stateTitle" class="state-title">正在读取设备…</h2>
+        <p id="stateText" class="state-text">在 AstroBox 连接手环后，这里会自动刷新。</p>
+        <button id="stateRefresh" class="btn" type="button">刷新</button>
+      </section>
+
+      <div id="content" class="content" hidden>
+        <section class="device-card surface" aria-label="当前设备">
+          <span class="live-dot" aria-hidden="true"></span>
+          <div class="device-copy">
+            <p class="device-eyebrow">当前设备</p>
+            <h2 id="deviceModel" class="device-name"></h2>
+            <p id="deviceAddr" class="device-addr"></p>
+          </div>
+          <div class="device-side">
+            <span id="deviceFirmware" class="firmware-pill" data-empty="true"></span>
+            <button id="refreshBtn" class="btn btn-quiet" type="button">刷新</button>
+          </div>
+        </section>
+
+        <section class="avatar-card surface" aria-label="我的头像">
+          <div class="avatar-row">
+            <div class="avatar-frame" id="avatarFrame">
+              <img id="avatarImage" alt="已选头像预览" hidden>
+              <span id="avatarPlaceholder">头像</span>
+            </div>
+            <div class="avatar-copy">
+              <h3>我的头像</h3>
+              <p id="avatarStatus" class="avatar-status"></p>
+            </div>
+          </div>
+          <div id="avatarProgress" class="avatar-progress" hidden>
+            <span id="avatarProgressBar"></span>
+          </div>
+          <div class="avatar-actions">
+            <button id="avatarChoose" class="btn" type="button">选择头像</button>
+            <button id="avatarCancel" class="btn" type="button" hidden>取消</button>
+            <button id="avatarConfirm" class="btn btn-primary" type="button" hidden>确认上传</button>
+            <button id="avatarBusyBtn" class="btn" type="button" disabled hidden>处理中…</button>
+          </div>
+        </section>
+
+        <section id="progressSection" class="progress-card surface" hidden aria-live="polite">
+          <div class="progress-head">
+            <span id="progressLabel" class="progress-label">安装进度</span>
+            <span id="progressPct" class="progress-pct">0%</span>
+          </div>
+          <div id="progressBar" class="progress-bar" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0">
+            <span></span>
+          </div>
+        </section>
+
+        <div id="notice" class="notice" data-kind="muted" role="status" aria-live="polite" hidden>
+          <span class="notice-dot" aria-hidden="true"></span>
+          <p id="noticeText"></p>
+        </div>
+
+        <section id="optionsSection" class="option-panel surface" aria-labelledby="optionsLabel">
+          <div class="section-head">
+            <h2 id="optionsLabel" class="section-title">安装选项</h2>
+            <span id="optionsCount" class="section-count"></span>
+          </div>
+
+          <div id="optionsList" class="options-list"></div>
+
+          <div id="emptyState" class="empty-state" hidden>
+            <p class="state-kicker">在线源</p>
+            <p id="emptyStateTitle" class="empty-state-title">暂无可用资源</p>
+            <p id="emptyStateText" class="empty-state-text">请确认机型与固件版本后重试。</p>
+          </div>
+
+          <article id="officialCard" class="option-row" hidden>
+            <div class="option-main">
+              <div class="option-top">
+                <h3 class="option-name">Canopus 模块管理器</h3>
+                <span class="option-meta">官方</span>
+              </div>
+              <p class="option-desc">首次安装 AstroLink 前，需要先安装官方管理器。</p>
+            </div>
+            <div class="option-side">
+              <button id="officialOpen" class="btn option-action" type="button">前往下载</button>
+              <span class="option-kind">安装表盘</span>
+            </div>
+          </article>
+
+          <aside id="directHint" class="hint" hidden>
+            <p><strong>装好后</strong>：Canopus 管理器 → 模块 → 启用，重启手环后切回激活表盘点 Run。</p>
+          </aside>
+        </section>
+
+        <footer class="footer">
+          <span id="sourceMeta">在线源加载中…</span>
+          <span>API Level 5 · v0.2.1</span>
+        </footer>
+      </div>
+    </div>
+  </div>
+
+  <template id="optionTemplate">
+    <article class="option-row">
+      <div class="option-main">
+        <div class="option-top">
+          <h3 class="option-name"></h3>
+          <span class="option-meta"></span>
+        </div>
+        <p class="option-desc"></p>
+      </div>
+      <div class="option-side">
+        <button class="btn btn-primary option-action" type="button" data-action="install"></button>
+        <span class="option-kind"></span>
+      </div>
+    </article>
+  </template>
+
+  <script type="module" src="./main.js"></script>
+</body>
+</html>

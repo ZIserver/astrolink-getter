@@ -1,0 +1,32 @@
+{
+  "name": "@astrobox/plugin-v5",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "engines": { "node": "^20.19.0 || >=22.12.0" },
+  "bin": { "astrobox-pack": "./bin/astrobox-pack.js" },
+  "exports": {
+    "./web": {
+      "types": "./src/web.d.ts",
+      "import": "./src/web.js"
+    },
+    "./navigation": {
+      "types": "./src/navigation.d.ts",
+      "import": "./src/navigation.js"
+    },
+    "./navigation/dom": {
+      "types": "./src/navigation-dom.d.ts",
+      "import": "./src/navigation-dom.js"
+    },
+    "./navigation.css": "./src/navigation.css"
+  },
+  "files": ["bin", "src"],
+  "scripts": {
+    "test": "node --test"
+  },
+  "dependencies": {
+    "vite": "8.4.2",
+    "vite-plugin-singlefile": "2.3.4",
+    "yazl": "3.3.1"
+  }
+}

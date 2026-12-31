@@ -1,0 +1,25 @@
+[package]
+name = "astrolink-getter-v5"
+version = "0.2.1"
+edition = "2024"
+description = "环聊同步器 · AstroBox API Level 5 (Rust component + web UI)"
+
+[lib]
+crate-type = ["cdylib"]
+
+[dependencies]
+astrolink-getter-core = { path = "core" }
+base64 = "0.22"
+serde_json = "1"
+sha2 = "0.10"
+waki = "0.5.1"
+wit-bindgen = { version = "=0.63.0", features = ["async", "async-spawn"] }
+
+[profile.release]
+opt-level = "s"
+lto = true
+strip = true
+panic = "abort"
+
+[workspace]
+members = ["core"]

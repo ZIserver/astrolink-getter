@@ -1,0 +1,8 @@
+# build outputs (regenerate with scripts/build.ps1)
+node_modules/
+target/
+core/target/
+tests/ui/shots/
+tests/ui/plugin.html
+tests/ui/serve.mjs
+*.zip
