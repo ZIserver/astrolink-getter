@@ -14,6 +14,9 @@ const els = {
   stateRefresh: $("stateRefresh"),
   content: $("content"),
   refreshBtn: $("refreshBtn"),
+  tabInstall: $("tabInstall"),
+  tabAvatar: $("tabAvatar"),
+  tabInstallCount: $("tabInstallCount"),
   deviceModel: $("deviceModel"),
   deviceAddr: $("deviceAddr"),
   deviceFirmware: $("deviceFirmware"),
@@ -123,6 +126,9 @@ function renderOptions(s) {
     card.querySelector(".option-meta").textContent =
       `v${item.version || "—"} · ${formatBytes(item.size)}`;
     card.querySelector(".option-desc").textContent = item.description || "暂无说明";
+    const isCanopus = item.kind === "canopus";
+    card.querySelector('[data-icon="box"]').hidden = isCanopus;
+    card.querySelector('[data-icon="link"]').hidden = !isCanopus;
 
     const kind = card.querySelector(".option-kind");
     let kindLabel;
@@ -173,6 +179,8 @@ function renderOptions(s) {
 
   const total = s.items.length + (s.official ? 1 : 0);
   els.optionsCount.textContent = total > 0 ? `${total} 项` : "";
+  els.tabInstallCount.textContent = total > 0 ? String(total) : "";
+  els.tabInstallCount.hidden = total === 0;
   els.officialCard.hidden = !s.official;
 
   const hasCanopus = s.items.some((item) => item.kind === "canopus");
@@ -196,7 +204,7 @@ function renderOptions(s) {
 function renderDevice(s) {
   const device = s.device || {};
   els.deviceModel.textContent = device.modelLabel || device.name || "未知设备";
-  els.deviceAddr.textContent = device.addr ? `设备地址 ${device.addr}` : "";
+  els.deviceAddr.textContent = device.addr || "";
   els.deviceAddr.title = device.addr || "";
   if (device.firmware) {
     els.deviceFirmware.textContent = `固件 ${device.firmware}`;
@@ -206,7 +214,9 @@ function renderDevice(s) {
     els.deviceFirmware.dataset.empty = "true";
   }
   els.refreshBtn.disabled = Boolean(s.refreshing || s.install.active || s.avatar.busy);
-  els.refreshBtn.textContent = s.refreshing ? "刷新中…" : "刷新";
+  els.refreshBtn.classList.toggle("is-spinning", Boolean(s.refreshing));
+  els.refreshBtn.setAttribute("aria-label", s.refreshing ? "正在刷新设备" : "刷新设备");
+  els.refreshBtn.title = s.refreshing ? "正在刷新设备" : "刷新设备";
 }
 
 function renderAvatar(s) {
@@ -323,6 +333,30 @@ function bindEvents() {
       call("install", { id: card.dataset.id });
     }
   });
+
+  const tabs = [els.tabInstall, els.tabAvatar];
+  const selectTab = (tab) => {
+    for (const current of tabs) {
+      const active = current === tab;
+      current.classList.toggle("is-active", active);
+      current.setAttribute("aria-selected", String(active));
+      current.tabIndex = active ? 0 : -1;
+      const panel = $(current.getAttribute("aria-controls"));
+      if (panel) panel.hidden = !active;
+    }
+  };
+  for (const tab of tabs) {
+    tab.addEventListener("click", () => selectTab(tab));
+    tab.addEventListener("keydown", (event) => {
+      if (event.key !== "ArrowLeft" && event.key !== "ArrowRight") return;
+      event.preventDefault();
+      const index = tabs.indexOf(tab);
+      const next = tabs[(index + (event.key === "ArrowRight" ? 1 : tabs.length - 1)) % tabs.length];
+      next.focus();
+      selectTab(next);
+    });
+  }
+  selectTab(els.tabInstall);
 }
 
 function showBridgeUnavailable(detail) {

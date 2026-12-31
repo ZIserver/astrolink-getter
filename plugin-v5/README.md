@@ -3,7 +3,7 @@
 按 [AstroBox 插件 API Level 5](https://abox.run/docs/plugin-development/v5) 重写的环聊同步器。
 它沿用 v4 的数据源、设备匹配和头像协议，但把界面换成了 Web SDK 页面，并把 AstroLink 的安装方式改成 **`.canopus` 直接进 AstroBox 安装队列**。
 
-> 旧版源码和成品原样保留在 [`../plugin/`](../plugin/README.md)。  
+> 旧版源码和成品原样保留在 [`../astrolink-getter/`](../plugin/README.md)。  
 > 新版显示名沿用「环聊同步器」，不再带 v5 后缀；id 是 `ziserver.astrolink-getter.v5`，目录和包文件名仍带 v5 只用于开发区分。
 > 2026-12-31 已同步 v4 `0.1.24` 的改名、DeviceInfo 探针/刷新/DeviceAction 修复，以及 `0.1.28` 的在线索引数据（当前版本 `0.2.1`）。
 
@@ -17,7 +17,7 @@
 |---|---|---|
 | 版本 / 名称 | `0.1.24` · 环聊同步器 | `0.2.1` · 环聊同步器 |
 | 插件接口 | `psys-world-v4`，导出 `lifecycle` / `event`，UI 回调 `on-ui-render` | `psys-world-v5`，导出 `astrobox:psys-web-v5/backend` 的 `on-load` / `on-event` / `on-web-request` |
-| 界面 | Rust `Element` 树 + `ui.render` | 沙箱 iframe 中的单文件 HTML，使用 `@astrobox/plugin-v5/web` Web SDK |
+| 界面 | Rust `Element` 树 + `ui.render` | 沙箱 iframe 中的单文件 HTML，使用 Web SDK；安装 / 头像两个标签页 |
 | 宿主 → UI | 每次 `ui.render` 重绘 | `state.get` 取快照 + `state.changed` 推送（带递增 `revision` 防旧响应覆盖新状态） |
 | UI → 宿主 | `on-ui-event` 字符串事件 | `web.request(method, payload)`；长任务先返回快照，实际工作放 `spawn_local` |
 | AstroLink 安装 | 按固件下载 `.face`，`mass.send` 写入 `astrolink115` 表盘 id，再切到安装表盘 | 下载 `index.json` 的 `file`（`.canopus`），校验大小/SHA-256，再用 `queue.enqueuePackage` 的 `resType: "canopus"` 入队 |
@@ -133,15 +133,15 @@ wasm-tools component wit plugin.wasm
 
 # 模拟宿主 UI：Playwright + 系统 Chrome（默认自动找 Chrome/Edge；可用 CHROME_PATH）
 npm run test:ui
-# 输出到 tests/ui/shots/，结束时打印 28/28 checks passed
+# 输出到 tests/ui/shots/，结束时打印 31/31 checks passed
 ```
 
 本次结果：
 
 - `cargo test -p astrolink-getter-core`：**9/9** 通过（schema 2 fixture、机型识别、精确 target 匹配、JPEG 压缩、分段协议、控制消息解析）。
 - `wasm-tools validate plugin.wasm`：通过；`component wit` 确认 world 导入 `astrobox:psys-web-v5/host`、`astrobox:psys-host-v4/queue`、`.../mass`、`.../watchface`、`.../interconnect` 等，导出 `astrobox:psys-web-v5/backend`。
-- `scripts/verify_abp.py`：通过；包大小 **357,759 B**，SHA-256 **`13a4c9d9179d92e89ec173e544dbce0241dea7eae4eca21c6fe65820a3b9c184`**，`index.html` 34,692 B 且自包含（无外部 script/link）。组件 964,437 B，zip 内 `plugin.wasm`。
-- Playwright 模拟宿主（`tests/ui/`，**28/28**）：用真实 Web SDK 握手（`MessageChannel` + session）、真实构建出的 `index.html`、`sandbox="allow-scripts"` iframe，模拟 `state.changed`/`queue.task` 风格的进度、MASS 进度、头像 choose/confirm、离线、浅色和 390px 窄屏。**这是模拟宿主的 Web IPC/界面测试，不是 AstroBox 宿主测试。**
+- `scripts/verify_abp.py`：通过；包大小 **358,281 B**，SHA-256 **`63ee37f19fae8d75c98a4a23455cc6dab53d651c2e31e7fab2763a6cf2612de3`**，`index.html` 36,445 B 且自包含（无外部 script/link）。组件 964,437 B，zip 内 `plugin.wasm`。
+- Playwright 模拟宿主（`tests/ui/`，**31/31**）：用真实 Web SDK 握手（`MessageChannel` + session）、真实构建出的 `index.html`、`sandbox="allow-scripts"` iframe，模拟标签页切换、`state.changed`/`queue.task` 风格的进度、MASS 进度、头像 choose/confirm、离线、浅色和 390px 窄屏。**这是模拟宿主的 Web IPC/界面测试，不是 AstroBox 宿主测试。**
 - **旧宿主导入尝试（2026-12-26）**：通过本机 AstroBox **2.2.6** 的「添加资源文件」选了这份 `.abp` 三次，均弹出通用的「插件安装失败」提示；`plugins/` 下没有生成新目录，旧版 v4 插件的 manifest 也没变。旧宿主没有给出更细的错误。2.2.6 release 只列到 API Level 4，启动日志里所有插件都是 `wasmtime 48` / `api level 4`，因此这个 v5 包预期会被 `api_level=5` 挡住，等有 API Level 5 的宿主再复测。
 - **未完成**：真实 API Level 5 AstroBox 导入/启用/打开；真实 `queue.enqueuePackage(canopus)` 安装；真实手环上的模块启用/重启；真实 BLE 头像传输。本机当时也没有已连接的受支持手环。
 - **v4 0.1.28 数据备注**：`index.json` 的 10 Pro `4.103.060` 与 11 `4.100.230` 只写进了 `faces[].target`，顶层 `targets` 仍是旧列表；v5 的预检因此改为取两者的并集，避免把这两个新固件误判为「不匹配」。
@@ -177,5 +177,7 @@ npm run test:ui
 | 连接状态（深色） | 队列直装进度 33% |
 | ![完成](previews/03-direct-installed.png) | ![浅色](previews/06-connected-light.png) |
 | 直装完成（没有表盘切换） | 浅色外观 |
+| ![头像](previews/04-avatar-ready.png) | ![离线](previews/05-offline.png) |
+| 头像标签页 | 离线状态 |
 | ![窄屏](previews/07-mobile-dark.png) | |
 | 390px 窄屏（无横向溢出） | |

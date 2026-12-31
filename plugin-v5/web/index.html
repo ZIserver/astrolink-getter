@@ -13,66 +13,62 @@
       <div id="transportError" class="transport-error" role="alert" hidden></div>
 
       <header class="top">
-        <div class="brand-mark" aria-hidden="true">A</div>
-        <div class="brand-text">
-          <h1>环聊同步器</h1>
-          <p class="brand-kicker">
-            ASTROLINK <span class="dot">/</span> COMPANION
-          </p>
+        <div class="brand">
+          <div class="mark" aria-hidden="true">
+            <svg width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9">
+              <circle cx="9" cy="12" r="5.3"/><circle cx="15" cy="12" r="5.3"/>
+            </svg>
+          </div>
+          <div>
+            <h1>环聊同步器</h1>
+            <p>手环配套工具</p>
+          </div>
         </div>
-        <div id="connectionPill" class="status-pill" data-connected="false" aria-live="polite">
-          <span class="status-dot" aria-hidden="true"></span>
-          <span id="connectionText">读取中</span>
+        <div id="connectionPill" class="connected" data-connected="false" aria-live="polite">
+          <i aria-hidden="true"></i><span id="connectionText">读取中</span>
         </div>
       </header>
-
-      <section class="hero" aria-labelledby="heroTitle">
-        <h2 id="heroTitle">安装 AstroLink</h2>
-        <p>按手环与固件匹配，直接安装 <code>.canopus</code> 模块。</p>
-      </section>
 
       <section id="statePanel" class="state-panel surface" data-loading="false" aria-live="polite">
         <p id="stateKicker" class="state-kicker">正在连接</p>
         <h2 id="stateTitle" class="state-title">正在读取设备…</h2>
         <p id="stateText" class="state-text">在 AstroBox 连接手环后，这里会自动刷新。</p>
-        <button id="stateRefresh" class="btn" type="button">刷新</button>
+        <button id="stateRefresh" class="pill state-refresh" type="button">刷新</button>
       </section>
 
       <div id="content" class="content" hidden>
-        <section class="device-card surface" aria-label="当前设备">
-          <span class="live-dot" aria-hidden="true"></span>
+        <section class="device" aria-label="当前设备">
+          <div class="device-icon" aria-hidden="true">
+            <svg width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round">
+              <rect x="7" y="4" width="10" height="16" rx="3"/><path d="M10 4V2h4v2M10 20v2h4v-2M10 9h4"/>
+            </svg>
+          </div>
           <div class="device-copy">
-            <p class="device-eyebrow">当前设备</p>
-            <h2 id="deviceModel" class="device-name"></h2>
-            <p id="deviceAddr" class="device-addr"></p>
+            <p class="eyebrow">当前设备</p>
+            <h2 id="deviceModel"></h2>
+            <p class="device-meta">
+              <span id="deviceFirmware"></span>
+              <span class="dotsep" aria-hidden="true">·</span>
+              <span id="deviceAddr" class="addr"></span>
+            </p>
           </div>
-          <div class="device-side">
-            <span id="deviceFirmware" class="firmware-pill" data-empty="true"></span>
-            <button id="refreshBtn" class="btn btn-quiet" type="button">刷新</button>
-          </div>
+          <button id="refreshBtn" class="icon-button" type="button" aria-label="刷新设备">
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
+              <path d="M20 11a8 8 0 0 0-14.7-4M4 5v4h4M4 13a8 8 0 0 0 14.7 4M20 19v-4h-4"/>
+            </svg>
+          </button>
         </section>
 
-        <section class="avatar-card surface" aria-label="我的头像">
-          <div class="avatar-row">
-            <div class="avatar-frame" id="avatarFrame">
-              <img id="avatarImage" alt="已选头像预览" hidden>
-              <span id="avatarPlaceholder">头像</span>
-            </div>
-            <div class="avatar-copy">
-              <h3>我的头像</h3>
-              <p id="avatarStatus" class="avatar-status"></p>
-            </div>
-          </div>
-          <div id="avatarProgress" class="avatar-progress" hidden>
-            <span id="avatarProgressBar"></span>
-          </div>
-          <div class="avatar-actions">
-            <button id="avatarChoose" class="btn" type="button">选择头像</button>
-            <button id="avatarCancel" class="btn" type="button" hidden>取消</button>
-            <button id="avatarConfirm" class="btn btn-primary" type="button" hidden>确认上传</button>
-            <button id="avatarBusyBtn" class="btn" type="button" disabled hidden>处理中…</button>
-          </div>
-        </section>
+        <div class="tabs" role="tablist" aria-label="功能">
+          <button id="tabInstall" class="tab is-active" type="button" role="tab" aria-selected="true" aria-controls="panelInstall" data-tab="install">
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v12m0 0 4-4m-4 4-4-4M4 19h16"/></svg>
+            安装 <span id="tabInstallCount" class="tab-count">2</span>
+          </button>
+          <button id="tabAvatar" class="tab" type="button" role="tab" aria-selected="false" aria-controls="panelAvatar" data-tab="avatar">
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="8" r="4"/><path d="M4 21c0-4 3.5-6.7 8-6.7s8 2.7 8 6.7"/></svg>
+            头像
+          </button>
+        </div>
 
         <section id="progressSection" class="progress-card surface" hidden aria-live="polite">
           <div class="progress-head">
@@ -89,40 +85,59 @@
           <p id="noticeText"></p>
         </div>
 
-        <section id="optionsSection" class="option-panel surface" aria-labelledby="optionsLabel">
+        <section id="panelInstall" class="panel" role="tabpanel" aria-label="安装">
           <div class="section-head">
-            <h2 id="optionsLabel" class="section-title">安装选项</h2>
+            <h2>安装选项</h2>
             <span id="optionsCount" class="section-count"></span>
           </div>
 
-          <div id="optionsList" class="options-list"></div>
+          <div id="optionsGroup" class="group">
+            <div id="optionsList"></div>
 
-          <div id="emptyState" class="empty-state" hidden>
-            <p class="state-kicker">在线源</p>
-            <p id="emptyStateTitle" class="empty-state-title">暂无可用资源</p>
-            <p id="emptyStateText" class="empty-state-text">请确认机型与固件版本后重试。</p>
+            <article id="officialCard" class="item" hidden>
+              <span class="item-icon" aria-hidden="true">
+                <svg width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="m12 3 8 4.5v9L12 21l-8-4.5v-9L12 3Z"/><path d="m4.2 7.6 7.8 4.3 7.8-4.3M12 11.9V21"/></svg>
+              </span>
+              <div class="item-copy">
+                <div class="item-title"><h3>Canopus 模块管理器</h3><span class="badge">官方</span></div>
+                <span class="item-meta option-meta">官方安装表盘</span>
+                <p class="item-desc">首次安装 AstroLink 前，需要先安装官方管理器。</p>
+              </div>
+              <button id="officialOpen" class="pill option-pill" type="button">前往下载</button>
+            </article>
+
+            <div id="emptyState" class="empty-state" hidden>
+              <p class="state-kicker">在线源</p>
+              <p id="emptyStateTitle" class="empty-state-title">暂无可用资源</p>
+              <p id="emptyStateText" class="empty-state-text">请确认机型与固件版本后重试。</p>
+            </div>
           </div>
 
-          <article id="officialCard" class="option-row" hidden>
-            <div class="option-main">
-              <div class="option-top">
-                <h3 class="option-name">Canopus 模块管理器</h3>
-                <span class="option-meta">官方</span>
-              </div>
-              <p class="option-desc">首次安装 AstroLink 前，需要先安装官方管理器。</p>
-            </div>
-            <div class="option-side">
-              <button id="officialOpen" class="btn option-action" type="button">前往下载</button>
-              <span class="option-kind">安装表盘</span>
-            </div>
-          </article>
-
-          <aside id="directHint" class="hint" hidden>
-            <p><strong>装好后</strong>：Canopus 管理器 → 模块 → 启用，重启手环后切回激活表盘点 Run。</p>
-          </aside>
+          <p id="directHint" class="hint" hidden><strong>装好后</strong>：Canopus 管理器 → 模块 → 启用，重启手环后切回激活表盘点 Run。</p>
         </section>
 
-        <footer class="footer">
+        <section id="panelAvatar" class="panel" role="tabpanel" aria-label="头像" hidden>
+          <div class="avatar-wrap">
+            <div class="avatar-big" id="avatarFrame">
+              <img id="avatarImage" alt="已选头像预览" hidden>
+              <span id="avatarPlaceholder">头像</span>
+            </div>
+            <h3>我的头像</h3>
+            <p id="avatarStatus" class="avatar-status"></p>
+            <div id="avatarProgress" class="avatar-progress" hidden>
+              <span id="avatarProgressBar"></span>
+            </div>
+            <div class="avatar-actions">
+              <button id="avatarChoose" class="pill" type="button">选择头像</button>
+              <button id="avatarCancel" class="pill pill-outline" type="button" hidden>取消</button>
+              <button id="avatarConfirm" class="pill" type="button" hidden>确认上传</button>
+              <button id="avatarBusyBtn" class="pill" type="button" disabled hidden>处理中…</button>
+            </div>
+          </div>
+          <p class="hint"><strong>同步方式</strong>：选择 PNG / JPEG，自动裁成 64×64，确认后手环会自动进入头像同步页面。</p>
+        </section>
+
+        <footer class="page-footer">
           <span id="sourceMeta">在线源加载中…</span>
           <span>API Level 5 · v0.2.1</span>
         </footer>
@@ -131,18 +146,20 @@
   </div>
 
   <template id="optionTemplate">
-    <article class="option-row">
-      <div class="option-main">
-        <div class="option-top">
+    <article class="item option-item">
+      <span class="item-icon" aria-hidden="true">
+        <svg data-icon="box" width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="m12 3 8 4.5v9L12 21l-8-4.5v-9L12 3Z"/><path d="m4.2 7.6 7.8 4.3 7.8-4.3M12 11.9V21"/></svg>
+        <svg data-icon="link" width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" hidden><path d="m9.5 14.5 5-5"/><path d="m7 10.5 2-2a3.5 3.5 0 0 1 5 0l.3.3M17 13.5l-2 2a3.5 3.5 0 0 1-5 0l-.3-.3"/></svg>
+      </span>
+      <div class="item-copy">
+        <div class="item-title">
           <h3 class="option-name"></h3>
-          <span class="option-meta"></span>
+          <span class="badge option-kind"></span>
         </div>
-        <p class="option-desc"></p>
+        <span class="item-meta option-meta"></span>
+        <p class="item-desc option-desc"></p>
       </div>
-      <div class="option-side">
-        <button class="btn btn-primary option-action" type="button" data-action="install"></button>
-        <span class="option-kind"></span>
-      </div>
+      <button class="pill option-pill" type="button" data-action="install"></button>
     </article>
   </template>
 

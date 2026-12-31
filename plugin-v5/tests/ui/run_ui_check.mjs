@@ -216,6 +216,15 @@ check("no console errors on first render", consoleErrors.length === 0, consoleEr
 await page.screenshot({ path: path.join(out, "01-connected-dark.png") });
 console.log("saved 01-connected-dark.png");
 
+// Top-level tabs split the two separate jobs: install and avatar.
+await frame().locator("#tabAvatar").click();
+await waitFor(async () => await frame().locator("#panelAvatar").isVisible(), 2000, "avatar tab");
+check("avatar tab switches panels", await frame().locator("#panelAvatar").isVisible());
+check("install panel hidden on avatar tab", !(await frame().locator("#panelInstall").isVisible()));
+await frame().locator("#tabInstall").click();
+await waitFor(async () => await frame().locator("#panelInstall").isVisible(), 2000, "install tab");
+check("install tab returns to options", await frame().locator("#panelInstall").isVisible());
+
 // Direct canopus install via mocked queue.task-equivalent progress snapshots.
 await frame().locator('[data-action="install"]').filter({ hasText: "直接安装" }).click();
 await waitText("#progressLabel", "AstroBox 正在安装模块…");
@@ -237,6 +246,8 @@ check("manager watchface path still succeeds", (await text("#noticeText")).inclu
 check("progress reached 100% after manager path", (await text("#progressPct")) === "100%", await text("#progressPct"));
 
 // Avatar choose -> preview -> confirm -> done against the Web SDK.
+await frame().locator("#tabAvatar").click();
+await waitFor(async () => await frame().locator("#panelAvatar").isVisible(), 2000, "avatar tab");
 await frame().locator("#avatarChoose").click();
 await waitFor(async () => await frame().locator("#avatarConfirm").isVisible(), 4000, "avatar confirm button");
 check("avatar preview shown after choose", await frame().locator("#avatarImage").isVisible());
@@ -248,6 +259,8 @@ await frame().locator("#avatarConfirm").click();
 await waitText("#avatarStatus", "已发送", 5000);
 check("avatar upload completes", (await text("#avatarStatus")).includes("查看结果"), await text("#avatarStatus"));
 check("avatar choose returns after upload", await frame().locator("#avatarChoose").isVisible());
+await frame().locator("#tabInstall").click();
+await waitFor(async () => await frame().locator("#panelInstall").isVisible(), 2000, "install tab");
 
 // Offline state.
 await page.evaluate(() => window.__mock.goOffline());
@@ -281,7 +294,7 @@ await lightPage.waitForFunction(() => window.__mock?.isStateLoaded?.() === true,
 const lightFrame = lightPage.frameLocator("#frame");
 await waitFor(async () => (await lightFrame.locator("#connectionText").textContent()) === "已连接", 5000, "light connected");
 const lightBg = await lightFrame.locator("body").evaluate((el) => getComputedStyle(el).backgroundColor);
-check("light appearance actually switches the palette", lightBg === "rgb(245, 245, 247)", lightBg);
+check("light appearance actually switches the palette", lightBg === "rgb(242, 242, 247)", lightBg);
 await lightPage.screenshot({ path: path.join(out, "06-connected-light.png") });
 console.log("saved 06-connected-light.png");
 await lightContext.close();
