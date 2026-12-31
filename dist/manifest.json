@@ -1,21 +1,27 @@
 {
+  "id": "ziserver.astrolink-getter.v5",
   "name": "环聊同步器",
   "icon": "icon.png",
-  "version": "0.1.24",
-  "description": "自动识别手环与固件，获取对应的 AstroLink 安装表盘。",
+  "version": "0.2.1",
+  "description": "匹配手环与固件，直接安装 AstroLink .canopus 模块，并上传手环头像。",
   "author": "zixuan",
   "website": "https://github.com/ZIserver/astrolink-getter",
+  "api_level": 5,
+  "runtime": "component",
+  "wasi_version": 2,
   "entry": "plugin.wasm",
-  "wasi_version": 3,
-  "api_level": 4,
+  "web_entry": "index.html",
   "permissions": [
     "device",
     "watchface",
     "request",
+    "queue",
     "mass",
     "interconnect",
     "thirdpartyapp",
     "register_interconnect_recv"
   ],
-  "additional_files": []
+  "additional_files": [
+    "index.html"
+  ]
 }
