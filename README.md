@@ -21,6 +21,8 @@ AstroBox 插件 **环聊同步器** 的自建数据源。
   `downloads/Canopus-Installer-xiaomi-band-9-3.1.35.face`，365,004 B，安装时 watchface id 写为 `canopus_manager`。
 - AstroLink（环上交流魔改）：按机型分 5 个 `.canopus` 包：
 
+> 0.1.29：手环 10 Pro 的 4.103.053 / 4.103.060 候选 target 用完整 3.101.043 corpus + OS4 语义复核重做：约 39/48 个 callable 绑定改为 STATIC_RECOVERED，`bt_l2cap_owner` 重新确认为 0x2014F524，其余仍标 CANDIDATE/候选试编译；未真机验证，不要直接用于真机。
+>
 > 0.1.28：修复刚结束广播窗口就再次收发时 upload 检测标志未复位、可能跳过最多 1 秒上传保护的问题（不影响扫描）。
 >
 > 0.1.27：降低后台耗电——模块定时器由 100ms 降到 250ms（4Hz），各协议超时按实际时间重新换算；空闲不再遍历上传目录，手机链路状态改为每秒采样一次。保留 BLE 常驻扫描，后台即时收消息不变。
@@ -37,11 +39,11 @@ AstroBox 插件 **环聊同步器** 的自建数据源。
 
 | 机型 | 文件 | 大小 | targets |
 |---|---|---:|---|
-| 小米手环 9 / NFC | `downloads/xiaomi-band-9/astrolink-0.1.28.canopus` | 293,888 B | 3.1.32, 3.1.35 |
-| 小米手环 9 Pro | `downloads/xiaomi-band-9-pro/astrolink-0.1.28.canopus` | 147,968 B | 3.1.190 |
-| 小米手环 10 | `downloads/xiaomi-band-10/astrolink-0.1.28.canopus` | 276,480 B | 3.1.28, 3.1.33 |
-| 小米手环 10 Pro | `downloads/xiaomi-band-10-pro/astrolink-0.1.28.canopus` | 551,936 B | 3.101.036, 3.101.043, 4.103.053*, 4.103.060* |
-| 小米手环 11 | `downloads/xiaomi-band-11/astrolink-0.1.28.canopus` | 688,128 B | 4.100.139, 4.100.155, 4.100.179, 4.100.211, 4.100.230 |
+| 小米手环 9 / NFC | `downloads/xiaomi-band-9/astrolink-0.1.29.canopus` | 294,912 B | 3.1.32, 3.1.35 |
+| 小米手环 9 Pro | `downloads/xiaomi-band-9-pro/astrolink-0.1.29.canopus` | 148,480 B | 3.1.190 |
+| 小米手环 10 | `downloads/xiaomi-band-10/astrolink-0.1.29.canopus` | 277,504 B | 3.1.28, 3.1.33 |
+| 小米手环 10 Pro | `downloads/xiaomi-band-10-pro/astrolink-0.1.29.canopus` | 555,008 B | 3.101.036, 3.101.043, 4.103.053*, 4.103.060* |
+| 小米手环 11 | `downloads/xiaomi-band-11/astrolink-0.1.29.canopus` | 688,640 B | 4.100.139, 4.100.155, 4.100.179, 4.100.211, 4.100.230 |
 
 `*` 4.103.053 / 4.103.060 仍为强制候选试编译，未真机验证（4.103.060 是 2026-12-21 新发布的固件）。4.100.211 已换用上游 leset0ng/astrolink 的 ABI；4.100.230 为静态恢复 + 构建级验证，未真机验证。
 
@@ -57,6 +59,7 @@ AstroBox 插件 **环聊同步器** 的自建数据源。
 
 - `v2026.12.20`：插件 `astrolink-getter-0.1.3.abp` + 5 个机型包 + all 包。
 - `v2026.12.27`：AstroLink 0.1.25 / 69（手环 11 新增 4.100.211 上游 ABI、4.100.230）与 0.1.26 / 70（手环 10 Pro 补入 4.103.060 候选试编译）。
+- `2026-12-31`：AstroLink 0.1.29 / 73（10 Pro 4.103.053 / 4.103.060 候选 target 重做，部分绑定 STATIC_RECOVERED）。
 - `2026-12-31`：插件 v5 重构版 `astrolink-getter-v5-0.2.1.abp`（API Level 5、`.canopus` 队列直装）。
 
 ## Canopus 安装器源码（AGPL-3.0-only）
