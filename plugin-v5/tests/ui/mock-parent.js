@@ -258,6 +258,122 @@
         reply(message, snap());
         break;
       }
+      case "mirror.save": {
+        const RAW_REPO_URL = "https://raw.githubusercontent.com/ZIserver/astrolink-getter/main/";
+        const selected = String(payload?.selected || "auto").trim();
+        const customUrlRaw = String(payload?.customUrl || "").trim();
+        const fallback = payload?.fallback !== false;
+        let normalizedCustom = "";
+        if (customUrlRaw) {
+          let scheme = "";
+          let rest = "";
+          if (/^https:\/\//i.test(customUrlRaw)) {
+            scheme = "https://";
+            rest = customUrlRaw.slice(8);
+          } else if (/^http:\/\//i.test(customUrlRaw)) {
+            scheme = "http://";
+            rest = customUrlRaw.slice(7);
+          } else if (customUrlRaw.includes("://")) {
+            reject(message, "镜像源地址必须以 https:// 或 http:// 开头");
+            break;
+          } else {
+            const hostOnly = customUrlRaw.split("/")[0].split(":")[0];
+            if (!hostOnly.includes(".") && hostOnly.toLowerCase() !== "localhost") {
+              reject(message, "镜像源地址必须以 https:// 或 http:// 开头，或填写有效域名");
+              break;
+            }
+            scheme = "https://";
+            rest = customUrlRaw;
+          }
+          const slash = rest.indexOf("/");
+          const authority = slash === -1 ? rest : rest.slice(0, slash);
+          const restPath = slash === -1 ? "" : rest.slice(slash + 1);
+          if (!authority || authority.includes("@") || /[?#\s]/.test(customUrlRaw)) {
+            reject(message, "镜像源地址格式无效");
+            break;
+          }
+          normalizedCustom = restPath.replace(/^\/+|\/+$/g, "")
+            ? `${scheme}${authority}/${restPath}${restPath.endsWith("/") ? "" : "/"}`
+            : `${scheme}${authority}/${RAW_REPO_URL}`;
+        }
+        if (selected === "custom" && !normalizedCustom) {
+          reject(message, "选择自定义镜像源时必须填写地址");
+          break;
+        }
+        const preset = state.mirror.options.find((item) => item.id === selected);
+        if (selected !== "auto" && selected !== "custom" && !preset) {
+          reject(message, "未知的镜像源选项");
+          break;
+        }
+        state.mirror.selected = selected;
+        state.mirror.customUrl = normalizedCustom;
+        state.mirror.fallback = fallback;
+        state.mirror.notice = "已保存镜像源设置，正在更新在线源…";
+        state.mirror.noticeKind = "success";
+        reply(message, snap());
+        later(220, () => {
+          const active = preset
+            ? preset
+            : selected === "custom"
+              ? { id: "custom", label: "自定义镜像源", url: normalizedCustom }
+              : state.mirror.options[0];
+          state.mirror.activeIndexId = active.id;
+          state.mirror.activeIndexLabel = active.label;
+          state.mirror.activeIndexUrl = active.url;
+          state.mirror.notice = "已切换并刷新在线源";
+          state.mirror.noticeKind = "success";
+          sendState();
+        });
+        break;
+      }
+      case "mirror.reset": {
+        state.mirror.selected = "auto";
+        state.mirror.customUrl = "";
+        state.mirror.fallback = true;
+        state.mirror.results = {};
+        state.mirror.activeIndexId = state.mirror.options[0].id;
+        state.mirror.activeIndexLabel = state.mirror.options[0].label;
+        state.mirror.activeIndexUrl = state.mirror.options[0].url;
+        state.mirror.notice = "已恢复默认镜像源顺序，正在更新在线源…";
+        state.mirror.noticeKind = "success";
+        reply(message, snap());
+        later(180, () => {
+          state.mirror.notice = "已切换并刷新在线源";
+          state.mirror.noticeKind = "success";
+          sendState();
+        });
+        break;
+      }
+      case "mirror.test": {
+        const targets = [...state.mirror.options.map((o) => o.id)];
+        const customUrlRaw = String(payload?.customUrl || "").trim();
+        if (/^https?:\/\/[^/\s@?#]+/i.test(customUrlRaw)) targets.push("custom");
+        state.mirror.testing = true;
+        state.mirror.testingId = targets[0] || null;
+        state.mirror.results = {};
+        state.mirror.notice = "正在测试镜像源连通性…";
+        state.mirror.noticeKind = "info";
+        reply(message, snap());
+        targets.forEach((id, index) => {
+          later(120 * (index + 1), () => {
+            state.mirror.results[id] =
+              id === "github-raw"
+                ? { ok: false, latencyMs: 5000, detail: "HTTP 504" }
+                : { ok: true, latencyMs: 120 + index * 45, detail: "可用 · 6 项" };
+            if (index + 1 < targets.length) {
+              state.mirror.testingId = targets[index + 1];
+            } else {
+              state.mirror.testing = false;
+              state.mirror.testingId = null;
+              const okCount = Object.values(state.mirror.results).filter((r) => r.ok).length;
+              state.mirror.notice = `测试完成：${okCount}/${targets.length} 个镜像可用`;
+              state.mirror.noticeKind = "success";
+            }
+            sendState();
+          });
+        });
+        break;
+      }
       default:
         reject(message, `unknown method ${message.method}`);
     }

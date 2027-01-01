@@ -13,6 +13,29 @@ const els = {
   stateText: $("stateText"),
   stateRefresh: $("stateRefresh"),
   content: $("content"),
+  settingsBtn: $("settingsBtn"),
+  panelSettings: $("panelSettings"),
+  settingsBackBtn: $("settingsBackBtn"),
+  mirrorNotice: $("mirrorNotice"),
+  mirrorNoticeText: $("mirrorNoticeText"),
+  mirrorStorageWarn: $("mirrorStorageWarn"),
+  mirrorStorageWarnText: $("mirrorStorageWarnText"),
+  mirrorActiveLabel: $("mirrorActiveLabel"),
+  mirrorActiveUrl: $("mirrorActiveUrl"),
+  mirrorDownloadRow: $("mirrorDownloadRow"),
+  mirrorDownloadLabel: $("mirrorDownloadLabel"),
+  mirrorDownloadUrl: $("mirrorDownloadUrl"),
+  mirrorDirtyBadge: $("mirrorDirtyBadge"),
+  mirrorPresetsList: $("mirrorPresetsList"),
+  mirrorCustomBadge: $("mirrorCustomBadge"),
+  customMirrorUrl: $("customMirrorUrl"),
+  customMirrorPreview: $("customMirrorPreview"),
+  mirrorError: $("mirrorError"),
+  mirrorFallback: $("mirrorFallback"),
+  mirrorSaveBtn: $("mirrorSaveBtn"),
+  mirrorTestBtn: $("mirrorTestBtn"),
+  mirrorResetBtn: $("mirrorResetBtn"),
+  mirrorOptionTemplate: $("mirrorOptionTemplate"),
   refreshBtn: $("refreshBtn"),
   tabInstall: $("tabInstall"),
   tabAvatar: $("tabAvatar"),
@@ -52,8 +75,21 @@ const els = {
 
 /** @type {ReturnType<typeof connectAstroboxWeb> | null} */
 let web = null;
+/** @type {ReturnType<typeof createRouter> | null} */
+let router = null;
 /** Latest backend snapshot. */
 let state = null;
+/** Unsaved draft on the mirror settings page so background events don't clobber edits. */
+const mirrorDraft = {
+  initialized: false,
+  dirty: false,
+  selected: "auto",
+  customUrl: "",
+  fallback: true,
+};
+let currentRoute = "home";
+let mirrorValidationError = "";
+let mirrorSaving = false;
 
 function setTransportError(message) {
   els.transportError.hidden = !message;
@@ -77,14 +113,16 @@ function acceptState(next) {
 }
 
 async function call(method, payload = null) {
-  if (!web) return;
+  if (!web) return null;
   try {
     const next = await web.request(method, payload);
     setTransportError("");
     acceptState(next);
+    return next;
   } catch (error) {
     const message = error instanceof Error ? error.message : String(error);
     setTransportError(`操作未完成：${message}`);
+    return null;
   }
 }
 
@@ -309,11 +347,190 @@ function renderProgress(s) {
 
 function renderFooter(s) {
   const source = s.source || {};
+  const mirror = s.mirror || {};
   const parts = [];
   if (source.name) parts.push(source.name);
   const updated = formatUpdatedAt(source.updatedAt);
   if (updated) parts.push(`更新于 ${updated}`);
+  if (mirror.activeIndexLabel) parts.push(mirror.activeIndexLabel);
   els.sourceMeta.textContent = parts.length ? parts.join(" · ") : "在线源尚未加载";
+}
+
+const RAW_REPO_URL = "https://raw.githubusercontent.com/ZIserver/astrolink-getter/main/";
+
+function previewMirrorUrl(raw) {
+  const trimmed = String(raw || "").trim();
+  if (!trimmed || /\s/.test(trimmed) || trimmed.includes("?") || trimmed.includes("#")) {
+    return "";
+  }
+  let scheme = "";
+  let rest = "";
+  if (/^https:\/\//i.test(trimmed)) {
+    scheme = "https://";
+    rest = trimmed.slice(8);
+  } else if (/^http:\/\//i.test(trimmed)) {
+    scheme = "http://";
+    rest = trimmed.slice(7);
+  } else if (trimmed.includes("://")) {
+    return "";
+  } else {
+    const hostOnly = trimmed.split("/")[0].split(":")[0];
+    if (!hostOnly.includes(".") && hostOnly.toLowerCase() !== "localhost") return "";
+    scheme = "https://";
+    rest = trimmed;
+  }
+  const slash = rest.indexOf("/");
+  const authority = slash === -1 ? rest : rest.slice(0, slash);
+  const path = slash === -1 ? "" : rest.slice(slash + 1);
+  if (!authority || authority.includes("@")) return "";
+  if (!path.replace(/^\/+|\/+$/g, "")) {
+    return `${scheme}${authority}/${RAW_REPO_URL}`;
+  }
+  const full = `${scheme}${authority}/${path}`;
+  return full.endsWith("/") ? full : `${full}/`;
+}
+
+function syncMirrorDraft(mirror, force = false) {
+  if (!mirror || typeof mirror !== "object") return;
+  if (!mirrorDraft.initialized || !mirrorDraft.dirty || force) {
+    mirrorDraft.initialized = true;
+    mirrorDraft.dirty = false;
+    mirrorDraft.selected = mirror.selected || "auto";
+    mirrorDraft.customUrl = mirror.customUrl || "";
+    mirrorDraft.fallback = mirror.fallback !== false;
+  }
+}
+
+function applyResultBadge(el, id, mirror) {
+  const testingId = mirror.testing ? mirror.testingId : null;
+  const result = mirror.results && mirror.results[id];
+  if (testingId === id) {
+    el.hidden = false;
+    el.dataset.status = "testing";
+    el.textContent = "测试中…";
+    return;
+  }
+  if (!result) {
+    el.hidden = true;
+    el.dataset.status = "";
+    el.textContent = "";
+    return;
+  }
+  el.hidden = false;
+  if (result.ok) {
+    el.dataset.status = "ok";
+    el.textContent = Number.isFinite(result.latencyMs)
+      ? `${result.latencyMs} ms`
+      : "可用";
+    el.title = result.detail || "可用";
+  } else {
+    el.dataset.status = "err";
+    el.textContent = result.detail && result.detail.length <= 12 ? result.detail : "不可用";
+    el.title = result.detail || "不可用";
+  }
+}
+
+function renderMirrorSettings(s) {
+  const mirror = s.mirror || {};
+  syncMirrorDraft(mirror);
+
+  const noticeText = (mirror.notice || "").trim();
+  els.mirrorNotice.hidden = noticeText.length === 0;
+  if (noticeText.length > 0) {
+    els.mirrorNotice.dataset.kind = mirror.noticeKind || "muted";
+    els.mirrorNoticeText.textContent = noticeText;
+  }
+
+  const storageError = mirror.storageOk === false ? (mirror.storageError || "当前宿主不支持持久存储，配置仅在本次会话生效。") : "";
+  els.mirrorStorageWarn.hidden = storageError.length === 0;
+  els.mirrorStorageWarnText.textContent = storageError;
+
+  if (mirror.activeIndexUrl) {
+    els.mirrorActiveLabel.textContent = mirror.activeIndexLabel || "未知镜像";
+    els.mirrorActiveUrl.textContent = mirror.activeIndexUrl;
+    els.mirrorActiveUrl.hidden = false;
+  } else {
+    els.mirrorActiveLabel.textContent = s.refreshing ? "正在拉取…" : "尚未拉取";
+    els.mirrorActiveUrl.hidden = true;
+  }
+
+  if (mirror.lastDownloadUrl) {
+    els.mirrorDownloadRow.hidden = false;
+    els.mirrorDownloadLabel.textContent = mirror.lastDownloadLabel || "未知镜像";
+    els.mirrorDownloadUrl.textContent = mirror.lastDownloadUrl;
+  } else {
+    els.mirrorDownloadRow.hidden = true;
+  }
+
+  els.mirrorDirtyBadge.hidden = !mirrorDraft.dirty;
+
+  const options = Array.isArray(mirror.options) ? mirror.options : [];
+  const fragment = document.createDocumentFragment();
+  for (const option of options) {
+    const row = els.mirrorOptionTemplate.content.firstElementChild.cloneNode(true);
+    row.dataset.mirrorId = option.id;
+    const input = row.querySelector('input[type="radio"]');
+    input.value = option.id;
+    input.checked = mirrorDraft.selected === option.id;
+    row.classList.toggle("is-selected", input.checked);
+    row.querySelector(".mirror-name").textContent = option.label || option.id;
+    row.querySelector(".mirror-note").textContent = option.note || "";
+    row.querySelector(".mirror-note").hidden = !option.note;
+    row.querySelector(".mirror-active-badge").hidden = mirror.activeIndexId !== option.id;
+    row.querySelector(".mirror-url").textContent = option.url || "";
+    applyResultBadge(row.querySelector(".mirror-result"), option.id, mirror);
+    fragment.append(row);
+  }
+  els.mirrorPresetsList.replaceChildren(fragment);
+
+  const autoRow = els.panelSettings.querySelector('[data-mirror-id="auto"]');
+  if (autoRow) {
+    const autoInput = autoRow.querySelector('input[type="radio"]');
+    autoInput.checked = mirrorDraft.selected === "auto";
+    autoRow.classList.toggle("is-selected", autoInput.checked);
+  }
+  const customRow = els.panelSettings.querySelector('[data-mirror-id="custom"]');
+  if (customRow) {
+    const customInput = customRow.querySelector('input[type="radio"]');
+    customInput.checked = mirrorDraft.selected === "custom";
+    customRow.classList.toggle("is-selected", customInput.checked);
+  }
+  applyResultBadge(els.mirrorCustomBadge, "custom", mirror);
+
+  if (document.activeElement !== els.customMirrorUrl && els.customMirrorUrl.value !== mirrorDraft.customUrl) {
+    els.customMirrorUrl.value = mirrorDraft.customUrl;
+  }
+  const preview = previewMirrorUrl(mirrorDraft.customUrl);
+  const showPreview = Boolean(preview && preview !== mirrorDraft.customUrl.trim());
+  els.customMirrorPreview.hidden = !showPreview;
+  els.customMirrorPreview.textContent = showPreview ? `实际地址：${preview}` : "";
+  els.mirrorFallback.checked = Boolean(mirrorDraft.fallback);
+  els.mirrorError.hidden = !mirrorValidationError;
+  els.mirrorError.textContent = mirrorValidationError;
+
+  const busy = Boolean(s.install?.active || s.avatar?.busy);
+  els.mirrorSaveBtn.disabled = mirrorSaving || busy;
+  els.mirrorSaveBtn.textContent = mirrorSaving ? "保存中…" : "保存并刷新";
+  els.mirrorTestBtn.disabled = Boolean(mirror.testing || busy);
+  els.mirrorTestBtn.textContent = mirror.testing ? "测试中…" : "测试全部镜像";
+  els.mirrorResetBtn.disabled = mirrorSaving || Boolean(mirror.testing) || busy;
+}
+
+function updateRouteVisibility() {
+  const onSettings = currentRoute === "settings";
+  els.settingsBtn.setAttribute("aria-pressed", String(onSettings));
+  els.settingsBtn.classList.toggle("is-active", onSettings);
+  els.settingsBtn.title = onSettings ? "返回主页" : "镜像源设置";
+  els.settingsBtn.setAttribute("aria-label", onSettings ? "返回主页" : "镜像源设置");
+  els.panelSettings.hidden = !onSettings;
+  if (onSettings) {
+    els.statePanel.hidden = true;
+    els.content.hidden = true;
+    return;
+  }
+  const connected = Boolean(state?.connected);
+  els.statePanel.hidden = connected;
+  els.content.hidden = !connected;
 }
 
 function render() {
@@ -323,8 +540,8 @@ function render() {
   const connected = Boolean(s.connected);
   els.connectionPill.dataset.connected = String(connected);
   els.connectionText.textContent = !s.loaded ? "读取中" : connected ? "已连接" : "未连接";
-  els.statePanel.hidden = connected;
-  els.content.hidden = !connected;
+  renderMirrorSettings(s);
+  updateRouteVisibility();
 
   if (!connected) {
     els.statePanel.dataset.loading = s.loaded ? "false" : "true";
@@ -354,6 +571,46 @@ function render() {
   renderFooter(s);
 }
 
+function markMirrorDraftDirty() {
+  mirrorDraft.dirty = true;
+  mirrorValidationError = "";
+  if (state) renderMirrorSettings(state);
+}
+
+async function saveMirrorDraft() {
+  if (!web || mirrorSaving) return;
+  mirrorSaving = true;
+  mirrorValidationError = "";
+  if (state) renderMirrorSettings(state);
+  try {
+    const next = await web.request("mirror.save", {
+      selected: mirrorDraft.selected,
+      customUrl: mirrorDraft.customUrl,
+      fallback: mirrorDraft.fallback,
+    });
+    setTransportError("");
+    mirrorDraft.dirty = false;
+    syncMirrorDraft(next?.mirror, true);
+    acceptState(next);
+  } catch (error) {
+    mirrorValidationError = error instanceof Error ? error.message : String(error);
+  } finally {
+    mirrorSaving = false;
+    if (state) renderMirrorSettings(state);
+  }
+}
+
+async function resetMirrorDraft() {
+  if (!web || mirrorSaving) return;
+  mirrorValidationError = "";
+  const next = await call("mirror.reset");
+  if (next) {
+    mirrorDraft.dirty = false;
+    syncMirrorDraft(next.mirror, true);
+    renderMirrorSettings(next);
+  }
+}
+
 function bindEvents() {
   els.refreshBtn.addEventListener("click", () => call("refresh"));
   els.stateRefresh.addEventListener("click", () => call("refresh"));
@@ -361,6 +618,56 @@ function bindEvents() {
   els.avatarCancel.addEventListener("click", () => call("avatar.cancel"));
   els.avatarConfirm.addEventListener("click", () => call("avatar.confirm"));
   els.officialOpen.addEventListener("click", () => call("manager.open"));
+  els.settingsBtn.addEventListener("click", () => {
+    if (!router) {
+      currentRoute = currentRoute === "settings" ? "home" : "settings";
+      updateRouteVisibility();
+      return;
+    }
+    if (currentRoute === "settings") {
+      if (!router.navigateBack()) router.navigateTo("home");
+    } else {
+      router.navigateTo("settings");
+    }
+  });
+  els.settingsBackBtn.addEventListener("click", () => {
+    if (router && router.navigateBack()) return;
+    currentRoute = "home";
+    updateRouteVisibility();
+  });
+  els.panelSettings.addEventListener("change", (event) => {
+    const target = event.target;
+    if (!(target instanceof HTMLInputElement)) return;
+    if (target.name === "mirrorSource") {
+      mirrorDraft.selected = target.value;
+      markMirrorDraftDirty();
+    } else if (target === els.mirrorFallback) {
+      mirrorDraft.fallback = target.checked;
+      markMirrorDraftDirty();
+    }
+  });
+  els.customMirrorUrl.addEventListener("focus", () => {
+    if (mirrorDraft.selected !== "custom") {
+      mirrorDraft.selected = "custom";
+      markMirrorDraftDirty();
+    }
+  });
+  els.customMirrorUrl.addEventListener("input", () => {
+    mirrorDraft.customUrl = els.customMirrorUrl.value;
+    if (mirrorDraft.selected !== "custom" && mirrorDraft.customUrl.trim()) {
+      mirrorDraft.selected = "custom";
+    }
+    markMirrorDraftDirty();
+  });
+  els.mirrorSaveBtn.addEventListener("click", () => {
+    void saveMirrorDraft();
+  });
+  els.mirrorTestBtn.addEventListener("click", () => {
+    void call("mirror.test", { customUrl: mirrorDraft.customUrl });
+  });
+  els.mirrorResetBtn.addEventListener("click", () => {
+    void resetMirrorDraft();
+  });
   els.optionsList.addEventListener("click", (event) => {
     const target = event.target instanceof Element ? event.target : null;
     const button = target ? target.closest('button[data-action="install"]') : null;
@@ -418,9 +725,16 @@ async function start() {
     return;
   }
 
-  const router = createRouter({
+  router = createRouter({
     initialRoute: "home",
-    routes: { home: { title: "环聊同步器" } },
+    routes: {
+      home: { title: "环聊同步器" },
+      settings: { title: "镜像源设置" },
+    },
+  });
+  router.subscribe(() => {
+    currentRoute = router.getSnapshot().current.name;
+    updateRouteVisibility();
   });
   try {
     web.bindNavigation(router);

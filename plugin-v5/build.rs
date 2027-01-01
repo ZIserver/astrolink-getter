@@ -15,7 +15,7 @@ fn main() {
     fs::write(
         out.join("bindings.rs"),
         format!(
-            "wit_bindgen::generate!({{ path: {wit:?}, world: \"psys-world-v5\", generate_all }});"
+            "wit_bindgen::generate!({{ path: {wit:?}, world: \"astrolink-getter-v5\", generate_all }});"
         ),
     )
     .expect("write generated bindings");

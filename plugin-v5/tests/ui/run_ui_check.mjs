@@ -107,6 +107,35 @@ const initialState = {
     updatedAt: fixture.updatedAt || "",
     itemCount: fixture.items.length,
   },
+  mirror: {
+    selected: "auto",
+    customUrl: "",
+    fallback: true,
+    activeIndexId: "github-pages",
+    activeIndexLabel: "GitHub Pages",
+    activeIndexUrl: "https://ziserver.github.io/astrolink-getter/",
+    lastDownloadId: "github-pages",
+    lastDownloadLabel: "GitHub Pages",
+    lastDownloadUrl: "https://ziserver.github.io/astrolink-getter/",
+    testing: false,
+    testingId: null,
+    storageOk: true,
+    storageError: "",
+    notice: "",
+    noticeKind: "muted",
+    options: [
+      { id: "github-pages", label: "GitHub Pages", note: "默认源", url: "https://ziserver.github.io/astrolink-getter/" },
+      { id: "gh-proxy-org", label: "GH-Proxy.org", note: "AstroBox 同款", url: "https://gh-proxy.org/https://raw.githubusercontent.com/ZIserver/astrolink-getter/main/" },
+      { id: "gh-proxy-com", label: "GH-Proxy.com", note: "AstroBox 同款", url: "https://gh-proxy.com/https://raw.githubusercontent.com/ZIserver/astrolink-getter/main/" },
+      { id: "gh-proxy-cdn", label: "GH-Proxy CDN", note: "高速节点", url: "https://cdn.gh-proxy.org/https://raw.githubusercontent.com/ZIserver/astrolink-getter/main/" },
+      { id: "jsdelivr-quantil", label: "jsDelivr Quantil", note: "国内 CDN", url: "https://quantil.jsdelivr.net/gh/ZIserver/astrolink-getter@main/" },
+      { id: "jsdelivr-fastly", label: "jsDelivr Fastly", note: "CDN 加速", url: "https://fastly.jsdelivr.net/gh/ZIserver/astrolink-getter@main/" },
+      { id: "jsdelivr-gcore", label: "jsDelivr GCore", note: "CDN 备用", url: "https://gcore.jsdelivr.net/gh/ZIserver/astrolink-getter@main/" },
+      { id: "ghproxy", label: "GHProxy.net", note: "GitHub 代理", url: "https://ghproxy.net/https://raw.githubusercontent.com/ZIserver/astrolink-getter/main/" },
+      { id: "github-raw", label: "GitHub Raw", note: "直连仓库", url: "https://raw.githubusercontent.com/ZIserver/astrolink-getter/main/" },
+    ],
+    results: {},
+  },
 };
 const icon = fs.readFileSync(path.join(project, "icon.png"));
 const previewDataUrl = "data:image/png;base64," + icon.toString("base64");
@@ -273,11 +302,59 @@ check("avatar choose returns after upload", await frame().locator("#avatarChoose
 await frame().locator("#tabInstall").click();
 await waitFor(async () => await frame().locator("#panelInstall").isVisible(), 2000, "install tab");
 
+// Mirror settings page: accessible online and offline, validates custom URL, tests mirrors.
+await frame().locator("#settingsBtn").click();
+await waitFor(async () => await frame().locator("#panelSettings").isVisible(), 2000, "settings panel");
+check("settings page opens from header button", await frame().locator("#panelSettings").isVisible());
+const settingsNav = await page.evaluate(() => window.__lastNavigation || null);
+check("navigation title updates to settings", settingsNav && settingsNav.title === "镜像源设置", JSON.stringify(settingsNav));
+check("preset mirror list rendered (9 items)", (await frame().locator("#mirrorPresetsList .mirror-option").count()) === 9);
+
+await frame().locator('[data-mirror-id="jsdelivr-fastly"]').click();
+check("dirty badge shown after selecting mirror", await frame().locator("#mirrorDirtyBadge").isVisible());
+await frame().locator("#mirrorTestBtn").click();
+await waitText("#mirrorNoticeText", "测试完成", 5000);
+check("mirror test shows ok badge", (await text('[data-mirror-id="jsdelivr-fastly"] .mirror-result')).includes("ms"));
+check("mirror test shows error badge for failing mirror", (await frame().locator('[data-mirror-id="github-raw"] .mirror-result').getAttribute("data-status")) === "err");
+
+await frame().locator("#customMirrorUrl").fill("ftp://bad-mirror.example/");
+await frame().locator("#mirrorSaveBtn").click();
+await waitText("#mirrorError", "https:// 或 http://");
+check("invalid custom mirror shows inline validation error", await frame().locator("#mirrorError").isVisible());
+
+await frame().locator("#customMirrorUrl").fill("https://edgeone.gh-proxy.com");
+await waitText("#customMirrorPreview", "https://edgeone.gh-proxy.com/https://raw.githubusercontent.com/ZIserver/astrolink-getter/main/");
+check("root domain shows auto-expanded preview", await frame().locator("#customMirrorPreview").isVisible());
+await frame().locator("#mirrorFallback").uncheck({ force: true });
+await frame().locator("#mirrorSaveBtn").click();
+await waitText("#mirrorActiveLabel", "自定义镜像源", 3000);
+check(
+  "root domain auto-expands to full raw mirror url",
+  (await text("#mirrorActiveUrl")) === "https://edgeone.gh-proxy.com/https://raw.githubusercontent.com/ZIserver/astrolink-getter/main/",
+  await text("#mirrorActiveUrl"),
+);
+check("dirty badge clears after save", !(await frame().locator("#mirrorDirtyBadge").isVisible()));
+await page.screenshot({ path: path.join(out, "08-settings-dark.png") });
+console.log("saved 08-settings-dark.png");
+
+await frame().locator("#mirrorResetBtn").click();
+await waitText("#mirrorActiveLabel", "GitHub Pages", 3000);
+check("mirror reset restores default", (await text("#mirrorActiveLabel")) === "GitHub Pages");
+
+await frame().locator("#settingsBackBtn").click();
+await waitFor(async () => await frame().locator("#content").isVisible(), 2000, "back to home");
+check("back button returns to home", await frame().locator("#content").isVisible());
+
 // Offline state.
 await page.evaluate(() => window.__mock.goOffline());
 await waitText("#stateTitle", "未连接手环");
 check("offline panel becomes visible", await frame().locator("#statePanel").isVisible());
 check("content hidden offline", !(await frame().locator("#content").isVisible()));
+await frame().locator("#settingsBtn").click();
+await waitFor(async () => await frame().locator("#panelSettings").isVisible(), 2000, "settings offline");
+check("settings page stays accessible offline", await frame().locator("#panelSettings").isVisible());
+await frame().locator("#settingsBackBtn").click();
+await waitFor(async () => await frame().locator("#statePanel").isVisible(), 2000, "offline state restored");
 await page.screenshot({ path: path.join(out, "05-offline.png") });
 console.log("saved 05-offline.png");
 await page.evaluate(() => window.__mock.goOnline());
@@ -318,6 +395,12 @@ const narrowOverflow = await frame().locator("body").evaluate((el) => el.scrollW
 check("narrow viewport has no horizontal overflow", narrowOverflow);
 await page.screenshot({ path: path.join(out, "07-mobile-dark.png") });
 console.log("saved 07-mobile-dark.png");
+await frame().locator("#settingsBtn").click();
+await waitFor(async () => await frame().locator("#panelSettings").isVisible(), 2000, "mobile settings");
+const narrowSettingsOverflow = await frame().locator("body").evaluate((el) => el.scrollWidth <= window.innerWidth);
+check("narrow settings viewport has no horizontal overflow", narrowSettingsOverflow);
+await page.screenshot({ path: path.join(out, "09-settings-mobile-dark.png") });
+console.log("saved 09-settings-mobile-dark.png");
 
 check("no runtime page errors overall", pageErrors.length === 0, pageErrors.join(" | "));
 check("no console errors overall", consoleErrors.length === 0, consoleErrors.join(" | "));

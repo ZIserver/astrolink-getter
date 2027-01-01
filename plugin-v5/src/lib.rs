@@ -11,12 +11,16 @@
 
 include!(concat!(env!("OUT_DIR"), "/bindings.rs"));
 
+use std::collections::BTreeMap;
 use std::sync::Mutex;
+use std::time::{Duration, Instant};
 
 use astrolink_getter_core::{
-    Index, Item, Model, avatar_messages, detect_firmware_model, detect_model, parse_avatar_control,
-    parse_index, prepare_avatar_jpeg, refine_model, sha256_hex,
+    Index, Item, MIRROR_PRESETS, MIRROR_STORAGE_KEY, MirrorEndpoint, MirrorSettings, Model,
+    avatar_messages, detect_firmware_model, detect_model, parse_avatar_control, parse_index,
+    prepare_avatar_jpeg, preset_by_id, refine_model, sha256_hex,
 };
+use astrobox::psys_host::storage;
 use astrobox::psys_host_v4::mass::{self, DataType, SendOptions};
 use astrobox::psys_host_v4::{device, dialog, queue, thirdpartyapp, timer, transport, watchface};
 use astrobox::psys_web_v5::register;
@@ -26,17 +30,12 @@ use exports::astrobox::psys_web_v5::backend::{EventType, Guest};
 use serde_json::{Value, json};
 use waki::{Client, Method};
 
-const ROOTS: [&str; 5] = [
-    "https://ziserver.github.io/astrolink-getter/",
-    "https://fastly.jsdelivr.net/gh/ZIserver/astrolink-getter@main/",
-    "https://gcore.jsdelivr.net/gh/ZIserver/astrolink-getter@main/",
-    "https://ghproxy.net/https://raw.githubusercontent.com/ZIserver/astrolink-getter/main/",
-    "https://raw.githubusercontent.com/ZIserver/astrolink-getter/main/",
-];
+const HTTP_CONNECT_TIMEOUT: Duration = Duration::from_secs(8);
+const TEST_CONNECT_TIMEOUT: Duration = Duration::from_secs(5);
 const OFFICIAL_MANAGER_URL: &str =
     "https://abox.run/open?source=resv2&id=canopus_manager&provider=OfficialV2";
 const MANAGER_ID: &str = "canopus_manager";
-const UA: &str = "AstroLink-Companion-v5/0.2.7";
+const UA: &str = "AstroLink-Companion-v5/0.2.8";
 const PROGRESS_EVENT: &str = "astrolink.getter.progress";
 const STATE_EVENT: &str = "state.changed";
 const RINGCHAT_PACKAGE: &str = "top.zhsdev.ringchat";
@@ -74,6 +73,15 @@ struct State {
     items: Vec<Item>,
     source_name: String,
     source_updated_at: String,
+    mirror_settings: MirrorSettings,
+    mirror_storage_error: String,
+    active_index_mirror: Option<MirrorEndpoint>,
+    last_download_mirror: Option<MirrorEndpoint>,
+    mirror_testing: bool,
+    mirror_testing_id: Option<String>,
+    mirror_results: BTreeMap<String, MirrorTestResult>,
+    mirror_notice: String,
+    mirror_notice_kind: MessageKind,
     device_name: String,
     device_addr: String,
     model: Model,
@@ -129,6 +137,13 @@ struct WatchfaceSummary {
     is_current: bool,
 }
 
+#[derive(Clone, Debug)]
+struct MirrorTestResult {
+    ok: bool,
+    latency_ms: u64,
+    detail: String,
+}
+
 static STATE: Mutex<Option<State>> = Mutex::new(None);
 
 fn with_state<R>(f: impl FnOnce(&mut State) -> R) -> R {
@@ -149,11 +164,12 @@ fn clear_message(state: &mut State) {
     state.message_kind = MessageKind::Muted;
 }
 
-fn http_get(url: &str) -> Result<Vec<u8>, String> {
+fn http_get_with_timeout(url: &str, timeout: Duration) -> Result<Vec<u8>, String> {
     let client = Client::new();
     let response = client
         .request(Method::Get, url)
         .header(waki::header::USER_AGENT, UA)
+        .connect_timeout(timeout)
         .send()
         .map_err(|error| format!("网络错误：{error}"))?;
     let status = response.status_code();
@@ -165,17 +181,246 @@ fn http_get(url: &str) -> Result<Vec<u8>, String> {
         .map_err(|error| format!("读取响应失败：{error}"))
 }
 
-/// Fetch a file relative to the data source, walking all mirrors in order.
-fn fetch_first(relative: &str) -> Result<Vec<u8>, String> {
+fn http_get(url: &str) -> Result<Vec<u8>, String> {
+    http_get_with_timeout(url, HTTP_CONNECT_TIMEOUT)
+}
+
+/// Fetch a file relative to the data source, walking configured mirrors in order.
+fn fetch_first(relative: &str) -> Result<(Vec<u8>, MirrorEndpoint), String> {
+    let candidates = with_state(|s| s.mirror_settings.ordered_candidates());
     let mut last_error = "没有可用的镜像".to_string();
-    for base in ROOTS {
-        match http_get(&format!("{base}{relative}")) {
-            Ok(bytes) if !bytes.is_empty() => return Ok(bytes),
-            Ok(_) => last_error = "下载内容为空".to_string(),
-            Err(error) => last_error = error,
+    for endpoint in candidates {
+        match http_get(&format!("{}{relative}", endpoint.url)) {
+            Ok(bytes) if !bytes.is_empty() => return Ok((bytes, endpoint)),
+            Ok(_) => last_error = format!("{}：下载内容为空", endpoint.label),
+            Err(error) => last_error = format!("{}：{error}", endpoint.label),
         }
     }
     Err(last_error)
+}
+
+fn set_mirror_notice(state: &mut State, message: impl Into<String>, kind: MessageKind) {
+    state.mirror_notice = message.into();
+    state.mirror_notice_kind = kind;
+}
+
+fn load_mirror_settings() {
+    match storage::get(MIRROR_STORAGE_KEY) {
+        Ok(Some(raw)) => {
+            let parsed = MirrorSettings::from_stored(&raw);
+            with_state(|s| {
+                s.mirror_settings = parsed;
+                s.mirror_storage_error.clear();
+            });
+        }
+        Ok(None) => {
+            with_state(|s| {
+                s.mirror_settings = MirrorSettings::default();
+                s.mirror_storage_error.clear();
+            });
+        }
+        Err(error) => {
+            with_state(|s| {
+                s.mirror_storage_error = format!("读取镜像配置失败：{error}");
+            });
+        }
+    }
+}
+
+fn persist_mirror_settings(settings: &MirrorSettings) -> Option<String> {
+    storage::set(MIRROR_STORAGE_KEY, &settings.to_json()).err()
+}
+
+fn mirror_label_for(endpoint: &MirrorEndpoint) -> String {
+    if let Some(preset) = preset_by_id(&endpoint.id) {
+        preset.label.to_string()
+    } else if endpoint.id == "custom" {
+        "自定义镜像源".to_string()
+    } else {
+        endpoint.label.clone()
+    }
+}
+
+fn save_mirror_settings(payload: &str) -> Result<(), String> {
+    let value: Value =
+        serde_json::from_str(payload).map_err(|error| format!("无效的设置参数：{error}"))?;
+    let selected = value
+        .get("selected")
+        .and_then(Value::as_str)
+        .unwrap_or("auto");
+    let custom_url = value
+        .get("customUrl")
+        .and_then(Value::as_str)
+        .unwrap_or("");
+    let fallback = value
+        .get("fallback")
+        .and_then(Value::as_bool)
+        .unwrap_or(true);
+    let next = MirrorSettings::from_input(selected, custom_url, fallback)?;
+    let storage_err = persist_mirror_settings(&next);
+    let (should_refresh_device, should_refresh_index) = with_state(|s| {
+        if s.mirror_settings.custom_url != next.custom_url {
+            s.mirror_results.remove("custom");
+        }
+        s.mirror_settings = next;
+        if let Some(error) = storage_err.as_deref() {
+            s.mirror_storage_error = format!("未能保存配置：{error}");
+            set_mirror_notice(
+                s,
+                format!("已在当前会话生效，但保存失败：{error}"),
+                MessageKind::Info,
+            );
+        } else {
+            s.mirror_storage_error.clear();
+            set_mirror_notice(s, "已保存镜像源设置，正在更新在线源…", MessageKind::Success);
+        }
+        let idle = !s.installing && !s.avatar_busy && !s.refreshing && !s.mirror_testing;
+        let connected = !s.device_addr.is_empty();
+        (idle && connected, idle && !connected)
+    });
+    push_state();
+    if should_refresh_device {
+        start_refresh(false);
+    } else if should_refresh_index {
+        start_index_refresh();
+    }
+    Ok(())
+}
+
+fn reset_mirror_settings() {
+    let next = MirrorSettings::default();
+    let storage_err = persist_mirror_settings(&next);
+    let (should_refresh_device, should_refresh_index) = with_state(|s| {
+        s.mirror_settings = next;
+        s.mirror_results.clear();
+        if let Some(error) = storage_err.as_deref() {
+            s.mirror_storage_error = format!("未能保存配置：{error}");
+            set_mirror_notice(
+                s,
+                format!("已恢复默认，但保存失败：{error}"),
+                MessageKind::Info,
+            );
+        } else {
+            s.mirror_storage_error.clear();
+            set_mirror_notice(s, "已恢复默认镜像源顺序，正在更新在线源…", MessageKind::Success);
+        }
+        let idle = !s.installing && !s.avatar_busy && !s.refreshing && !s.mirror_testing;
+        let connected = !s.device_addr.is_empty();
+        (idle && connected, idle && !connected)
+    });
+    push_state();
+    if should_refresh_device {
+        start_refresh(false);
+    } else if should_refresh_index {
+        start_index_refresh();
+    }
+}
+
+fn start_index_refresh() {
+    let start = with_state(|s| {
+        if s.refreshing || s.installing || s.avatar_busy {
+            return false;
+        }
+        s.refreshing = true;
+        true
+    });
+    push_state();
+    if !start {
+        return;
+    }
+    let _ = wit_bindgen::spawn_local(async move {
+        refresh_index().await;
+        with_state(|s| {
+            s.refreshing = false;
+        });
+        push_state();
+    });
+}
+
+fn start_mirror_test(payload: &str) {
+    let custom_draft = serde_json::from_str::<Value>(payload)
+        .ok()
+        .and_then(|value| value.get("customUrl").and_then(Value::as_str).map(String::from));
+    let targets = with_state(|s| {
+        if s.mirror_testing {
+            return None;
+        }
+        if s.installing || s.avatar_busy {
+            set_mirror_notice(s, "当前有安装或上传任务，完成后再测速", MessageKind::Info);
+            return None;
+        }
+        let mut settings = s.mirror_settings.clone();
+        if let Some(raw) = custom_draft {
+            if !raw.trim().is_empty() {
+                match astrolink_getter_core::normalize_mirror_url(&raw) {
+                    Ok(url) => settings.custom_url = url,
+                    Err(_) => settings.custom_url.clear(),
+                }
+            } else {
+                settings.custom_url.clear();
+            }
+        }
+        s.mirror_testing = true;
+        s.mirror_testing_id = None;
+        s.mirror_results.clear();
+        set_mirror_notice(s, "正在测试镜像源连通性…", MessageKind::Info);
+        Some(settings.test_targets())
+    });
+    push_state();
+    let Some(targets) = targets else {
+        return;
+    };
+    let _ = wit_bindgen::spawn_local(async move {
+        let total = targets.len();
+        let mut ok_count = 0usize;
+        for target in targets {
+            with_state(|s| {
+                s.mirror_testing_id = Some(target.id.clone());
+            });
+            push_state();
+            let started = Instant::now();
+            let result = match http_get_with_timeout(
+                &format!("{}index.json", target.url),
+                TEST_CONNECT_TIMEOUT,
+            )
+            .and_then(|bytes| parse_index(&bytes))
+            {
+                Ok(index) if !index.items.is_empty() => {
+                    ok_count += 1;
+                    MirrorTestResult {
+                        ok: true,
+                        latency_ms: started.elapsed().as_millis() as u64,
+                        detail: format!("可用 · {} 项", index.items.len()),
+                    }
+                }
+                Ok(_) => MirrorTestResult {
+                    ok: false,
+                    latency_ms: started.elapsed().as_millis() as u64,
+                    detail: "index.json 无资源".to_string(),
+                },
+                Err(error) => MirrorTestResult {
+                    ok: false,
+                    latency_ms: started.elapsed().as_millis() as u64,
+                    detail: error,
+                },
+            };
+            with_state(|s| {
+                s.mirror_results.insert(target.id, result);
+            });
+            push_state();
+        }
+        with_state(|s| {
+            s.mirror_testing = false;
+            s.mirror_testing_id = None;
+            let kind = if ok_count == 0 {
+                MessageKind::Error
+            } else {
+                MessageKind::Success
+            };
+            set_mirror_notice(s, format!("测试完成：{ok_count}/{total} 个镜像可用"), kind);
+        });
+        push_state();
+    });
 }
 
 fn verify_download(bytes: &[u8], size: u64, sha256: &str, what: &str) -> Result<(), String> {
@@ -356,6 +601,36 @@ fn snapshot_value(s: &State) -> Value {
             "updatedAt": s.source_updated_at,
             "itemCount": s.items.len(),
         },
+        "mirror": {
+            "selected": s.mirror_settings.selected,
+            "customUrl": s.mirror_settings.custom_url,
+            "fallback": s.mirror_settings.fallback,
+            "activeIndexId": s.active_index_mirror.as_ref().map(|m| m.id.as_str()),
+            "activeIndexLabel": s.active_index_mirror.as_ref().map(mirror_label_for),
+            "activeIndexUrl": s.active_index_mirror.as_ref().map(|m| m.url.as_str()),
+            "lastDownloadId": s.last_download_mirror.as_ref().map(|m| m.id.as_str()),
+            "lastDownloadLabel": s.last_download_mirror.as_ref().map(mirror_label_for),
+            "lastDownloadUrl": s.last_download_mirror.as_ref().map(|m| m.url.as_str()),
+            "testing": s.mirror_testing,
+            "testingId": s.mirror_testing_id,
+            "storageOk": s.mirror_storage_error.is_empty(),
+            "storageError": s.mirror_storage_error,
+            "notice": s.mirror_notice,
+            "noticeKind": s.mirror_notice_kind.as_str(),
+            "options": MIRROR_PRESETS.iter().map(|preset| json!({
+                "id": preset.id,
+                "label": preset.label,
+                "note": preset.note,
+                "url": preset.url,
+            })).collect::<Vec<_>>(),
+            "results": s.mirror_results.iter().map(|(id, result)| {
+                (id.clone(), json!({
+                    "ok": result.ok,
+                    "latencyMs": result.latency_ms,
+                    "detail": result.detail,
+                }))
+            }).collect::<serde_json::Map<String, Value>>(),
+        },
     })
 }
 
@@ -529,37 +804,56 @@ async fn refresh_device() -> bool {
 }
 
 async fn refresh_index() {
-    let mut fetched: Option<Index> = None;
+    let candidates = with_state(|s| s.mirror_settings.ordered_candidates());
+    let mut fetched: Option<(Index, MirrorEndpoint)> = None;
     let mut error = String::new();
-    for base in ROOTS {
-        match http_get(&format!("{base}index.json")).and_then(|bytes| parse_index(&bytes)) {
+    for endpoint in candidates {
+        match http_get(&format!("{}index.json", endpoint.url))
+            .and_then(|bytes| parse_index(&bytes))
+        {
             Ok(index) if !index.items.is_empty() => {
-                fetched = Some(index);
+                fetched = Some((index, endpoint));
                 break;
             }
-            Ok(_) => error = "index.json 没有资源".to_string(),
-            Err(value) => error = value,
+            Ok(_) => error = format!("{}：index.json 没有资源", endpoint.label),
+            Err(value) => error = format!("{}：{value}", endpoint.label),
         }
     }
 
     with_state(|s| {
-        if let Some(Index {
-            name,
-            updated_at,
-            items,
-        }) = fetched
+        if let Some((
+            Index {
+                name,
+                updated_at,
+                items,
+            },
+            endpoint,
+        )) = fetched
         {
             s.items = items;
             s.source_name = name;
             s.source_updated_at = updated_at;
+            s.active_index_mirror = Some(endpoint);
             if s.message.starts_with("拉取在线源失败")
                 || s.message.starts_with("index.json")
                 || s.message == "正在刷新设备与在线源…"
             {
                 clear_message(s);
             }
-        } else if s.items.is_empty() {
-            set_message(s, format!("拉取在线源失败：{error}"), MessageKind::Error);
+            if s.mirror_notice.ends_with("正在更新在线源…") {
+                set_mirror_notice(s, "已切换并刷新在线源", MessageKind::Success);
+            }
+        } else {
+            if s.items.is_empty() {
+                set_message(s, format!("拉取在线源失败：{error}"), MessageKind::Error);
+            }
+            if s.mirror_notice.ends_with("正在更新在线源…") {
+                set_mirror_notice(
+                    s,
+                    format!("配置已生效，但在线源拉取失败：{error}"),
+                    MessageKind::Error,
+                );
+            }
         }
         s.loaded = true;
     });
@@ -795,13 +1089,16 @@ async fn perform_install(item: Item, addr: String, mut model: Model, mut firmwar
         });
         push_state();
 
-        let bytes = match fetch_first(&item.file) {
-            Ok(bytes) => bytes,
+        let (bytes, endpoint) = match fetch_first(&item.file) {
+            Ok(result) => result,
             Err(error) => {
                 install_failed(format!("下载失败：{error}"));
                 return;
             }
         };
+        with_state(|s| {
+            s.last_download_mirror = Some(endpoint);
+        });
         if let Err(error) = validate_canopus_download(&bytes, &item) {
             install_failed(error);
             return;
@@ -864,13 +1161,16 @@ async fn perform_install(item: Item, addr: String, mut model: Model, mut firmwar
         });
         push_state();
 
-        let bytes = match fetch_first(&item.file) {
-            Ok(bytes) => bytes,
+        let (bytes, endpoint) = match fetch_first(&item.file) {
+            Ok(result) => result,
             Err(error) => {
                 install_failed(format!("下载失败：{error}"));
                 return;
             }
         };
+        with_state(|s| {
+            s.last_download_mirror = Some(endpoint);
+        });
         if let Err(error) = validate_manager_download(&bytes, &item) {
             install_failed(error);
             return;
@@ -1584,6 +1884,7 @@ struct Component;
 
 impl Guest for Component {
     async fn on_load() -> Result<(), String> {
+        load_mirror_settings();
         let interval = timer::set_interval(1000, TICK_PAYLOAD);
         let old = with_state(|s| {
             let old = s.interval_id.replace(interval);
@@ -1671,6 +1972,18 @@ impl Guest for Component {
             }
             "avatar.cancel" => {
                 cancel_pending_avatar();
+                Ok(snapshot_json())
+            }
+            "mirror.save" => {
+                save_mirror_settings(&payload)?;
+                Ok(snapshot_json())
+            }
+            "mirror.reset" => {
+                reset_mirror_settings();
+                Ok(snapshot_json())
+            }
+            "mirror.test" => {
+                start_mirror_test(&payload);
                 Ok(snapshot_json())
             }
             _ => Err(format!("未知方法：{method}")),

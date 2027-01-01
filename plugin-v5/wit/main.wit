@@ -213,3 +213,9 @@ world psys-web-v5-bindings {
   import astrobox:psys-web-v5/register;
   export astrobox:psys-web-v5/backend;
 }
+
+// Local composite world so the v5 component can persist mirror settings via KV storage.
+world astrolink-getter-v5 {
+  include psys-world-v5;
+  include psys-storage;
+}
