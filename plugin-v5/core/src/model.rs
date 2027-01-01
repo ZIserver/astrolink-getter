@@ -15,6 +15,7 @@ pub enum Model {
     Band10,
     Band10Pro,
     Band11,
+    RedmiWatch6,
 }
 
 impl Model {
@@ -26,6 +27,7 @@ impl Model {
             Model::Band10 => Some("xiaomi-band-10"),
             Model::Band10Pro => Some("xiaomi-band-10-pro"),
             Model::Band11 => Some("xiaomi-band-11"),
+            Model::RedmiWatch6 => Some("redmi-watch-6"),
             Model::Unknown => None,
         }
     }
@@ -37,6 +39,7 @@ impl Model {
             Model::Band10 => "小米手环 10",
             Model::Band10Pro => "小米手环 10 Pro",
             Model::Band11 => "小米手环 11",
+            Model::RedmiWatch6 => "REDMI Watch 6",
             Model::Unknown => "未知机型",
         }
     }
@@ -50,7 +53,9 @@ pub fn detect_model(name: &str) -> Model {
         .filter(|c| !c.is_whitespace() && *c != '-' && *c != '_')
         .collect::<String>()
         .to_lowercase();
-    if compact.contains("9pro") || compact.contains("n67") {
+    if compact.contains("redmiwatch") || compact.contains("p65") {
+        Model::RedmiWatch6
+    } else if compact.contains("9pro") || compact.contains("n67") {
         Model::Band9Pro
     } else if compact.contains("10pro") || compact.contains("p67") {
         Model::Band10Pro
@@ -260,7 +265,10 @@ mod tests {
         assert_eq!(detect_model("Xiaomi Smart Band 10"), Model::Band10);
         assert_eq!(detect_model("Xiaomi Smart Band 10 Pro"), Model::Band10Pro);
         assert_eq!(detect_model("Xiaomi Smart Band 11"), Model::Band11);
+        assert_eq!(detect_model("REDMI Watch 6"), Model::RedmiWatch6);
+        assert_eq!(detect_model("Redmi Watch6"), Model::RedmiWatch6);
         assert_eq!(detect_model("n66"), Model::Band9);
+        assert_eq!(detect_model("p65"), Model::RedmiWatch6);
         assert_eq!(detect_model("something else"), Model::Unknown);
     }
 
@@ -269,6 +277,7 @@ mod tests {
         assert_eq!(refine_model(Model::Unknown, "n66"), Model::Band9);
         assert_eq!(refine_model(Model::Band9, "n66"), Model::Band9);
         assert_eq!(refine_model(Model::Band9, "unknown raw model"), Model::Band9);
+        assert_eq!(refine_model(Model::Unknown, "p65"), Model::RedmiWatch6);
     }
 
     #[test]

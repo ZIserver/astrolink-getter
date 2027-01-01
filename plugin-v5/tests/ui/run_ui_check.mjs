@@ -7,7 +7,7 @@ import { chromium } from "playwright-core";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const project = path.resolve(here, "../..");
-const abp = process.argv[2] || path.join(project, "dist", "astrolink-getter-v5-0.2.3.abp");
+const abp = process.argv[2] || path.join(project, "dist", "astrolink-getter-v5-0.2.4.abp");
 const chrome =
   process.env.CHROME_PATH ||
   [

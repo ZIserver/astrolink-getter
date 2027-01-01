@@ -1,6 +1,6 @@
 [package]
 name = "astrolink-getter-v5"
-version = "0.2.3"
+version = "0.2.4"
 edition = "2024"
 description = "环聊同步器 · AstroBox API Level 5 (Rust component + web UI)"
 

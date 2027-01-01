@@ -9,18 +9,20 @@ AstroBox 插件 **环聊同步器** 的自建数据源。
 ## API Level 5 重构版
 
 - 源码：`plugin-v5/`，说明见 [plugin-v5/README.md](plugin-v5/README.md)
-- 成品：`astrolink-getter-v5-0.2.2.abp`（需要支持 API Level 5 的 AstroBox）
+- 成品：`astrolink-getter-v5-0.2.4.abp`（需要支持 API Level 5 的 AstroBox）
 - 通过 `queue.enqueuePackage(resType: "canopus")` 直接安装 AstroLink 的 `.canopus`，不再下载它的安装表盘；`canopus_manager` 激活表盘仍需保留。
 
 ## index.json schema 2
 
-每个 item 的 `models` 是适用机型（`xiaomi-band-9` / `xiaomi-band-9-pro` / `xiaomi-band-10` / `xiaomi-band-10-pro` / `xiaomi-band-11`）。
+每个 item 的 `models` 是适用机型（`xiaomi-band-9` / `xiaomi-band-9-pro` / `xiaomi-band-10` / `xiaomi-band-10-pro` / `xiaomi-band-11` / `redmi-watch-6`）。
 插件按连接设备的 name 自动识别机型、只显示匹配的 AstroLink 版本。
 
 - `canopus_manager`：**仅 `xiaomi-band-9`（9 / NFC）**。0.3.15 / 315，
   `downloads/Canopus-Installer-xiaomi-band-9-3.1.35.face`，365,004 B，安装时 watchface id 写为 `canopus_manager`。
-- AstroLink（环上交流魔改）：按机型分 5 个 `.canopus` 包：
+- AstroLink（环上交流魔改）：按机型分 6 个 `.canopus` 包：
 
+> 0.1.36：启用了 REDMI Watch 6（3.100.043）的 AstroLink 支持并开始分发。P65 的目标生命周期、扫描和广播已通过模拟器探针；双向 CoC／中继还没有真机确认，属于待真机验证的适配版。
+>
 > 0.1.35：未连接邻居的过期窗口从 3 秒放宽到 5 秒（RingChat 同步改为 age≤50），降低 25% 扫描占空比偶发漏收广告的闪退风险；连接中邻居仍持续保活。
 >
 > 0.1.34：继续修连接相关顽固问题：只有对方在广播时较高 ID 也能回拨（修复低 ID 发送方断链后永远连不上）；邻居上限 8→16；好友白名单持久化到模块 KV（重启后不再有认证空窗）；relay 已运行时不覆盖保存的 node。
@@ -51,13 +53,16 @@ AstroBox 插件 **环聊同步器** 的自建数据源。
 
 | 机型 | 文件 | 大小 | targets |
 |---|---|---:|---|
-| 小米手环 9 / NFC | `downloads/xiaomi-band-9/astrolink-0.1.35.canopus` | 296,960 B | 3.1.32, 3.1.35 |
-| 小米手环 9 Pro | `downloads/xiaomi-band-9-pro/astrolink-0.1.35.canopus` | 149,504 B | 3.1.190 |
-| 小米手环 10 | `downloads/xiaomi-band-10/astrolink-0.1.35.canopus` | 280,576 B | 3.1.28, 3.1.33 |
-| 小米手环 10 Pro | `downloads/xiaomi-band-10-pro/astrolink-0.1.35.canopus` | 564,224 B | 3.101.036, 3.101.043, 4.103.053*, 4.103.060* |
-| 小米手环 11 | `downloads/xiaomi-band-11/astrolink-0.1.35.canopus` | 695,808 B | 4.100.139, 4.100.155, 4.100.179, 4.100.211, 4.100.230 |
+| 小米手环 9 / NFC | `downloads/xiaomi-band-9/astrolink-0.1.36.canopus` | 296,960 B | 3.1.32, 3.1.35 |
+| 小米手环 9 Pro | `downloads/xiaomi-band-9-pro/astrolink-0.1.36.canopus` | 149,504 B | 3.1.190 |
+| 小米手环 10 | `downloads/xiaomi-band-10/astrolink-0.1.36.canopus` | 280,576 B | 3.1.28, 3.1.33 |
+| 小米手环 10 Pro | `downloads/xiaomi-band-10-pro/astrolink-0.1.36.canopus` | 564,224 B | 3.101.036, 3.101.043, 4.103.053*, 4.103.060* |
+| 小米手环 11 | `downloads/xiaomi-band-11/astrolink-0.1.36.canopus` | 695,808 B | 4.100.139, 4.100.155, 4.100.179, 4.100.211, 4.100.230 |
+| REDMI Watch 6 | `downloads/redmi-watch-6/astrolink-0.1.36.canopus` | 141,824 B | 3.100.043（待真机验证） |
 
 `*` 4.103.053 / 4.103.060 已按 OS4 新 AppManagerImpl 架构重写 QJS framework hook（48 callable + 7 global 静态恢复，构建级验证）；未真机验证。4.100.211 已换用上游 leset0ng/astrolink 的 ABI；4.100.230 为静态恢复 + 构建级验证，未真机验证。
+
+REDMI Watch 6 启用说明：v5 插件 0.2.4 起能识别 `REDMI Watch 6` / `p65`，只显示 `models: ["redmi-watch-6"]` 的条目。REDMI Watch 6 不走 Band 9 的魔改管理器表盘自动安装，管理器请按插件提示走官方入口；AstroLink 本体走 `queue.enqueuePackage` 直装。
 
 ## 插件流程
 
@@ -75,7 +80,7 @@ AstroBox 插件 **环聊同步器** 的自建数据源。
 - `2027-01-01`：AstroLink 0.1.31 / 75（10 Pro OS4 hook 诊断日志）。
 - `2027-01-01`：AstroLink 0.1.30 / 74（10 Pro 4.103.053 / 4.103.060：按 OS4 AppManagerImpl 重构 QJS hook，48 callable + 7 global 静态恢复）。
 - `2026-12-31`：AstroLink 0.1.29 / 73（10 Pro 4.103.053 / 4.103.060 候选 target 重做，部分绑定 STATIC_RECOVERED）。
-- `2026-12-31`：插件 v5 重构版 `astrolink-getter-v5-0.2.2.abp`（API Level 5、`.canopus` 队列直装）。
+- `2026-12-31`：插件 v5 重构版 `astrolink-getter-v5-0.2.4.abp`（API Level 5、`.canopus` 队列直装）。
 
 ## Canopus 安装器源码（AGPL-3.0-only）
 

@@ -35,7 +35,7 @@ try {
     & npm.cmd run package
     if ($LASTEXITCODE -ne 0) { throw "astrobox-pack failed ($LASTEXITCODE)" }
 
-    $abp = "dist\astrolink-getter-v5-0.2.3.abp"
+    $abp = "dist\astrolink-getter-v5-0.2.4.abp"
     Write-Host "[5/5] verify built package"
     & python scripts\verify_abp.py $abp
     if ($LASTEXITCODE -ne 0) { throw "package verification failed ($LASTEXITCODE)" }
