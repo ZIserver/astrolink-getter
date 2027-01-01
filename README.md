@@ -21,6 +21,8 @@ AstroBox 插件 **环聊同步器** 的自建数据源。
   `downloads/Canopus-Installer-xiaomi-band-9-3.1.35.face`，365,004 B，安装时 watchface id 写为 `canopus_manager`。
 - AstroLink（环上交流魔改）：按机型分 5 个 `.canopus` 包：
 
+> 0.1.32：0.1.31 的 OS4 AppManagerImpl hook 诊断日志改为同时追加写入设备上的 `/data/log/astrolink/astrolink.log`（并创建目录），`astrolink-os4:` 前缀，方便真机测试拉取。
+>
 > 0.1.31：为手环 10 Pro 4.103.053 / 4.103.060 的 OS4 AppManagerImpl hook 增加诊断日志（install/launch 时的 manager、vtable、runtime、manager、registry 与 feature_register 返回码），用于真机定位 Feature 注册时机/偏移。
 >
 > 0.1.30：按 OS4 实际 AppManagerImpl 架构重写手环 10 Pro 4.103.053 / 4.103.060 的 QJS framework hook（旧 ferry::Framework 已移除）；48/48 callable 与 7/7 global 静态确认并重新构建。未真机验证。
@@ -43,11 +45,11 @@ AstroBox 插件 **环聊同步器** 的自建数据源。
 
 | 机型 | 文件 | 大小 | targets |
 |---|---|---:|---|
-| 小米手环 9 / NFC | `downloads/xiaomi-band-9/astrolink-0.1.31.canopus` | 294,912 B | 3.1.32, 3.1.35 |
-| 小米手环 9 Pro | `downloads/xiaomi-band-9-pro/astrolink-0.1.31.canopus` | 148,480 B | 3.1.190 |
-| 小米手环 10 | `downloads/xiaomi-band-10/astrolink-0.1.31.canopus` | 277,504 B | 3.1.28, 3.1.33 |
-| 小米手环 10 Pro | `downloads/xiaomi-band-10-pro/astrolink-0.1.31.canopus` | 559,104 B | 3.101.036, 3.101.043, 4.103.053*, 4.103.060* |
-| 小米手环 11 | `downloads/xiaomi-band-11/astrolink-0.1.31.canopus` | 688,640 B | 4.100.139, 4.100.155, 4.100.179, 4.100.211, 4.100.230 |
+| 小米手环 9 / NFC | `downloads/xiaomi-band-9/astrolink-0.1.32.canopus` | 294,912 B | 3.1.32, 3.1.35 |
+| 小米手环 9 Pro | `downloads/xiaomi-band-9-pro/astrolink-0.1.32.canopus` | 148,480 B | 3.1.190 |
+| 小米手环 10 | `downloads/xiaomi-band-10/astrolink-0.1.32.canopus` | 277,504 B | 3.1.28, 3.1.33 |
+| 小米手环 10 Pro | `downloads/xiaomi-band-10-pro/astrolink-0.1.32.canopus` | 559,104 B | 3.101.036, 3.101.043, 4.103.053*, 4.103.060* |
+| 小米手环 11 | `downloads/xiaomi-band-11/astrolink-0.1.32.canopus` | 688,640 B | 4.100.139, 4.100.155, 4.100.179, 4.100.211, 4.100.230 |
 
 `*` 4.103.053 / 4.103.060 已按 OS4 新 AppManagerImpl 架构重写 QJS framework hook（48 callable + 7 global 静态恢复，构建级验证）；未真机验证。4.100.211 已换用上游 leset0ng/astrolink 的 ABI；4.100.230 为静态恢复 + 构建级验证，未真机验证。
 
@@ -63,6 +65,7 @@ AstroBox 插件 **环聊同步器** 的自建数据源。
 
 - `v2026.12.20`：插件 `astrolink-getter-0.1.3.abp` + 5 个机型包 + all 包。
 - `v2026.12.27`：AstroLink 0.1.25 / 69（手环 11 新增 4.100.211 上游 ABI、4.100.230）与 0.1.26 / 70（手环 10 Pro 补入 4.103.060 候选试编译）。
+- `2027-01-01`：AstroLink 0.1.32 / 76（10 Pro OS4 hook 日志写入 `/data/log/astrolink/astrolink.log`）。
 - `2027-01-01`：AstroLink 0.1.31 / 75（10 Pro OS4 hook 诊断日志）。
 - `2027-01-01`：AstroLink 0.1.30 / 74（10 Pro 4.103.053 / 4.103.060：按 OS4 AppManagerImpl 重构 QJS hook，48 callable + 7 global 静态恢复）。
 - `2026-12-31`：AstroLink 0.1.29 / 73（10 Pro 4.103.053 / 4.103.060 候选 target 重做，部分绑定 STATIC_RECOVERED）。
