@@ -1,9 +1,11 @@
 import { connectAstroboxWeb } from "@astrobox/plugin-v5/web";
 import { createRouter } from "@astrobox/plugin-v5/navigation";
+import brandLogoUrl from "../icon.png";
 
 const $ = (id) => document.getElementById(id);
 
 const els = {
+  brandLogo: $("brandLogo"),
   transportError: $("transportError"),
   connectionPill: $("connectionPill"),
   connectionText: $("connectionText"),
@@ -717,6 +719,7 @@ function showBridgeUnavailable(detail) {
 }
 
 async function start() {
+  if (els.brandLogo) els.brandLogo.src = brandLogoUrl;
   bindEvents();
   try {
     web = connectAstroboxWeb({ timeoutMs: 30_000 });

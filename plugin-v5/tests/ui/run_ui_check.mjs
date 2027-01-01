@@ -236,6 +236,12 @@ await waitFor(
 await waitText("#connectionText", "已连接");
 
 check("device model rendered", (await text("#deviceModel")) === "小米手环 9 / NFC", await text("#deviceModel"));
+const logoInfo = await frame().locator("#brandLogo").evaluate((img) => ({
+  complete: img.complete,
+  naturalWidth: img.naturalWidth,
+  inlinePng: img.getAttribute("src")?.startsWith("data:image/png;base64,") || false,
+}));
+check("brand logo uses inlined icon.png", logoInfo.complete && logoInfo.naturalWidth > 0 && logoInfo.inlinePng, JSON.stringify(logoInfo));
 check("firmware rendered", (await text("#deviceFirmware")).includes("3.1.35"), await text("#deviceFirmware"));
 check("options count rendered", (await text("#optionsCount")).includes("2 项"), await text("#optionsCount"));
 const installButtons = await frame().locator('[data-action="install"]').allTextContents();

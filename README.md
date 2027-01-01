@@ -2,7 +2,7 @@
 
 AstroBox 插件 **环聊同步器** 的发布仓库与自建数据源。
 
-- **当前插件（API Level 5）**：[`releases/astrolink-getter-v5-0.2.8.abp`](releases/astrolink-getter-v5-0.2.8.abp)
+- **当前插件（API Level 5）**：[`releases/astrolink-getter-v5-0.2.9.abp`](releases/astrolink-getter-v5-0.2.9.abp)
 - **旧版插件（API Level 4 归档）**：[`releases/astrolink-getter-0.1.24.abp`](releases/astrolink-getter-0.1.24.abp)
 - **官方插件市场源**：根目录 `index.txt` 指向 `dist/`
 - **在线索引（schema 2）**：`https://raw.githubusercontent.com/ZIserver/astrolink-getter/main/index.json`
@@ -16,7 +16,7 @@ astrolink-getter/
 ├── dist/              # 官方插件市场抓取目录（manifest.json / plugin.wasm / icon.png / index.html）
 ├── index.json         # schema 2 在线资源索引
 ├── downloads/         # 当前 index.json 引用的资源文件（23 个，仅保留最新版）
-├── releases/          # 历史与当前 .abp 安装包（v4 0.1.0–0.1.24，v5 0.2.1–0.2.8）
+├── releases/          # 历史与当前 .abp 安装包（v4 0.1.0–0.1.24，v5 0.2.1–0.2.9）
 ├── plugin-v5/         # 当前 API Level 5 插件源码（说明见 plugin-v5/README.md）
 └── plugin/            # 旧版 API Level 4 插件源码归档
 ```
@@ -66,6 +66,7 @@ astrolink-getter/
 
 ### 环聊同步器（v5）
 
+- **0.2.9**（2027-01-01）：顶部左侧品牌 Logo 改为内联插件自身的 `icon.png`。
 - **0.2.8**（2027-01-01）：新增「镜像源设置」页面（持久化、一键测速、失败回退开关、自定义根域名自动补全 raw 路径），预设扩展至 9 个。
 - **0.2.7**（2027-01-01）：固件兜底识别覆盖全部已适配机型并在型号未知时重试探测；暂移除 `manifest.id` 以兼容插件市场匹配。
 - **0.2.5–0.2.6**（2027-01-01）：支持识别 REDMI Watch 6（`M2523W1` / `M2523W2` 及 `3.100.*` 固件兜底），修复刷新循环。

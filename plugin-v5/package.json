@@ -1,12 +1,12 @@
 {
   "name": "astrolink-getter-v5",
-  "version": "0.2.8",
+  "version": "0.2.9",
   "private": true,
   "type": "module",
   "description": "环聊同步器 (AstroBox API Level 5 Rust component + Web SDK)",
   "scripts": {
-    "package": "astrobox-pack pack . --web web/index.html --out dist/astrolink-getter-v5-0.2.8.abp",
-    "package:raw": "astrobox-pack pack . --out dist/astrolink-getter-v5-0.2.8.abp",
+    "package": "astrobox-pack pack . --web web/index.html --out dist/astrolink-getter-v5-0.2.9.abp",
+    "package:raw": "astrobox-pack pack . --out dist/astrolink-getter-v5-0.2.9.abp",
     "test:core": "cargo test -p astrolink-getter-core",
     "test:ui": "node tests/ui/run_ui_check.mjs"
   },

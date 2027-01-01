@@ -35,7 +35,7 @@ const TEST_CONNECT_TIMEOUT: Duration = Duration::from_secs(5);
 const OFFICIAL_MANAGER_URL: &str =
     "https://abox.run/open?source=resv2&id=canopus_manager&provider=OfficialV2";
 const MANAGER_ID: &str = "canopus_manager";
-const UA: &str = "AstroLink-Companion-v5/0.2.8";
+const UA: &str = "AstroLink-Companion-v5/0.2.9";
 const PROGRESS_EVENT: &str = "astrolink.getter.progress";
 const STATE_EVENT: &str = "state.changed";
 const RINGCHAT_PACKAGE: &str = "top.zhsdev.ringchat";
