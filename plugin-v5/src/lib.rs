@@ -36,7 +36,7 @@ const ROOTS: [&str; 5] = [
 const OFFICIAL_MANAGER_URL: &str =
     "https://abox.run/open?source=resv2&id=canopus_manager&provider=OfficialV2";
 const MANAGER_ID: &str = "canopus_manager";
-const UA: &str = "AstroLink-Companion-v5/0.2.5";
+const UA: &str = "AstroLink-Companion-v5/0.2.7";
 const PROGRESS_EVENT: &str = "astrolink.getter.progress";
 const STATE_EVENT: &str = "state.changed";
 const RINGCHAT_PACKAGE: &str = "top.zhsdev.ringchat";
@@ -573,7 +573,7 @@ fn start_probe(force: bool) {
     let start = with_state(|s| {
         if s.device_addr.is_empty()
             || s.probing
-            || (!force && !s.firmware.is_empty())
+            || (!force && !s.firmware.is_empty() && s.model != Model::Unknown)
         {
             return false;
         }
@@ -1483,7 +1483,7 @@ fn handle_tick() {
         with_state(|s| {
             s.timer_ticks = s.timer_ticks.wrapping_add(1);
             let need_probe = !s.device_addr.is_empty()
-                && s.firmware.is_empty()
+                && (s.firmware.is_empty() || s.model == Model::Unknown)
                 && !s.probing
                 && s.timer_ticks % 3 == 0;
             // An unknown display/model name combined with a known firmware

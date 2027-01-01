@@ -5,9 +5,13 @@
 
 > 旧版源码和成品原样保留在 [`../astrolink-getter/`](../astrolink-getter/README.md)。  
 > 新版显示名沿用「环聊同步器」，不再带 v5 后缀；id 是 `ziserver.astrolink-getter.v5`，目录和包文件名仍带 v5 只用于开发区分。
-> 2026-12-31 已同步 v4 `0.1.24` 的改名、DeviceInfo 探针/刷新/DeviceAction 修复，以及 `0.1.28` 的在线索引数据（当前版本 `0.2.5`）。
+> 2026-12-31 已同步 v4 `0.1.24` 的改名、DeviceInfo 探针/刷新/DeviceAction 修复，以及 `0.1.28` 的在线索引数据（当前版本 `0.2.7`）。
 
 **当前证据等级：构建级 + 静态级 + 模拟宿主 UI 级，未在 API Level 5 宿主和真机上验证。** 详见下方「验证记录」。
+
+**0.2.7 新增：** DeviceInfo 的 `model`/显示名都识别不了时，用固件版本兜底识别全部已适配机型（如 3.1.35 → 小米手环 9），修复 Mirage 虚拟手环显示“未知设备”。
+
+**0.2.6 新增：** 未知机型 + 已知固件时不再永久停止探测：继续每 3 秒重试 DeviceInfo，并且 `3.100.*` 固件统一兜底识别为 REDMI Watch 6。
 
 **0.2.5 新增：** REDMI Watch 6 的 DeviceInfo SKU `M2523W1` / `M2523W2` 可识别为 RedmiWatch6，并增加 `3.100.031` / `3.100.043` 固件兜底识别；修复 `model == Unknown` 且有固件版本时每秒刷新在线源、一直显示“正在加载在线源…”的问题。
 
@@ -19,7 +23,7 @@
 
 | 项目 | v4（旧） | v5（本目录） |
 |---|---|---|
-| 版本 / 名称 | `0.1.24` · 环聊同步器 | `0.2.5` · 环聊同步器 |
+| 版本 / 名称 | `0.1.24` · 环聊同步器 | `0.2.7` · 环聊同步器 |
 | 插件接口 | `psys-world-v4`，导出 `lifecycle` / `event`，UI 回调 `on-ui-render` | `psys-world-v5`，导出 `astrobox:psys-web-v5/backend` 的 `on-load` / `on-event` / `on-web-request` |
 | 界面 | Rust `Element` 树 + `ui.render` | 沙箱 iframe 中的单文件 HTML，使用 Web SDK；安装 / 头像两个标签页 |
 | 宿主 → UI | 每次 `ui.render` 重绘 | `state.get` 取快照 + `state.changed` 推送（带递增 `revision` 防旧响应覆盖新状态） |
@@ -101,7 +105,7 @@ abox-plugins/astrolink-getter-v5/
 ├── scripts/verify_abp.py    .abp 结构/清单/自包含 HTML/组件 magic 检查
 ├── tests/ui/                Playwright 模拟宿主 Web IPC + UI 检查（28 项）
 ├── previews/                模拟宿主渲染截图（不是真机截图）
-├── dist/astrolink-getter-v5-0.2.5.abp   ← 成品
+├── dist/astrolink-getter-v5-0.2.7.abp   ← 成品
 ├── plugin.wasm             打包时复制进 .abp 的组件（由 Cargo 产物复制）
 └── README.md
 ```
@@ -119,7 +123,7 @@ abox-plugins/astrolink-getter-v5/
 ```powershell
 # 在本目录
 powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\build.ps1
-# 产物 dist\astrolink-getter-v5-0.2.5.abp；脚本同时做 core 测试和 ABP 检查
+# 产物 dist\astrolink-getter-v5-0.2.7.abp；脚本同时做 core 测试和 ABP 检查
 ```
 
 脚本内部依次做：
@@ -130,7 +134,7 @@ cargo test -p astrolink-getter-core --quiet            # 9 个纯逻辑测试
 cargo build --locked --release --target wasm32-wasip2
 Copy-Item target\wasm32-wasip2\release\astrolink_getter_v5.wasm plugin.wasm -Force
 npm run package                                        # Vite 单文件内联 + astrobox-pack
-python scripts\verify_abp.py dist\astrolink-getter-v5-0.2.5.abp
+python scripts\verify_abp.py dist\astrolink-getter-v5-0.2.7.abp
 ```
 
 `npm run package` 使用固定版本的 Vite + `vite-plugin-singlefile`，把 `web/index.html`、`main.js`、`style.css` 和 SDK 打成包内唯一的 `index.html`，再由 `astrobox-pack` 收集 `manifest.json` / `icon.png` / `plugin.wasm` / `index.html`。`node_modules/`、`target/`、`core/target/` 都是可再生构建产物，不是交付物。

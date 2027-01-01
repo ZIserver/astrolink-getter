@@ -84,7 +84,14 @@ pub fn detect_model(name: &str) -> Model {
 pub fn detect_firmware_model(firmware: &str) -> Model {
     let firmware = firmware.trim().trim_start_matches('v');
     match firmware {
-        "3.100.031" | "3.100.043" => Model::RedmiWatch6,
+        "3.1.32" | "3.1.35" => Model::Band9,
+        "3.1.190" => Model::Band9Pro,
+        "3.1.28" | "3.1.33" => Model::Band10,
+        "3.101.036" | "3.101.043" | "4.103.053" | "4.103.060" => Model::Band10Pro,
+        "4.100.139" | "4.100.155" | "4.100.179" | "4.100.188" | "4.100.211" | "4.100.230" => {
+            Model::Band11
+        }
+        _ if firmware.starts_with("3.100.") => Model::RedmiWatch6,
         _ => Model::Unknown,
     }
 }
@@ -298,7 +305,14 @@ mod tests {
         assert_eq!(detect_firmware_model("3.100.031"), Model::RedmiWatch6);
         assert_eq!(detect_firmware_model("v3.100.031"), Model::RedmiWatch6);
         assert_eq!(detect_firmware_model("3.100.043"), Model::RedmiWatch6);
-        assert_eq!(detect_firmware_model("3.100.099"), Model::Unknown);
+        assert_eq!(detect_firmware_model("3.100.099"), Model::RedmiWatch6);
+        assert_eq!(detect_firmware_model("9.9.9"), Model::Unknown);
+        assert_eq!(detect_firmware_model("3.1.35"), Model::Band9);
+        assert_eq!(detect_firmware_model("v3.1.32"), Model::Band9);
+        assert_eq!(detect_firmware_model("3.1.190"), Model::Band9Pro);
+        assert_eq!(detect_firmware_model("3.1.33"), Model::Band10);
+        assert_eq!(detect_firmware_model("4.103.060"), Model::Band10Pro);
+        assert_eq!(detect_firmware_model("4.100.230"), Model::Band11);
     }
 
     #[test]
