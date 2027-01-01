@@ -14,8 +14,8 @@ include!(concat!(env!("OUT_DIR"), "/bindings.rs"));
 use std::sync::Mutex;
 
 use astrolink_getter_core::{
-    Index, Item, Model, avatar_messages, detect_model,
-    parse_avatar_control, parse_index, prepare_avatar_jpeg, refine_model, sha256_hex,
+    Index, Item, Model, avatar_messages, detect_firmware_model, detect_model, parse_avatar_control,
+    parse_index, prepare_avatar_jpeg, refine_model, sha256_hex,
 };
 use astrobox::psys_host_v4::mass::{self, DataType, SendOptions};
 use astrobox::psys_host_v4::{device, dialog, queue, thirdpartyapp, timer, transport, watchface};
@@ -36,7 +36,7 @@ const ROOTS: [&str; 5] = [
 const OFFICIAL_MANAGER_URL: &str =
     "https://abox.run/open?source=resv2&id=canopus_manager&provider=OfficialV2";
 const MANAGER_ID: &str = "canopus_manager";
-const UA: &str = "AstroLink-Companion-v5/0.2.4";
+const UA: &str = "AstroLink-Companion-v5/0.2.5";
 const PROGRESS_EVENT: &str = "astrolink.getter.progress";
 const STATE_EVENT: &str = "state.changed";
 const RINGCHAT_PACKAGE: &str = "top.zhsdev.ringchat";
@@ -604,7 +604,13 @@ async fn probe_device_identity(addr: String) {
             return false;
         };
         let mut changed = false;
-        let detected = refine_model(s.model, &raw_model);
+        let mut detected = refine_model(s.model, &raw_model);
+        if detected == Model::Unknown {
+            // REDMI Watch 6 returns the hardware SKU (`M2523W1`) as its
+            // DeviceInfo model; the firmware version is an additional
+            // unambiguous identity for the versions with a known mapping.
+            detected = detect_firmware_model(&raw_firmware);
+        }
         if detected != Model::Unknown && detected != s.model {
             s.model = detected;
             changed = true;
@@ -1480,7 +1486,11 @@ fn handle_tick() {
                 && s.firmware.is_empty()
                 && !s.probing
                 && s.timer_ticks % 3 == 0;
-            let waiting = s.device_addr.is_empty() || s.model == Model::Unknown;
+            // An unknown display/model name combined with a known firmware
+            // must not re-enter refresh every second forever (the previous
+            // condition spun on the loading page for REDMI Watch 6 `.031`).
+            let waiting = s.device_addr.is_empty()
+                || (s.model == Model::Unknown && s.firmware.is_empty());
             let avatar_timed_out = s.avatar_busy
                 && s.avatar_waiting_ready
                 && s.timer_ticks.wrapping_sub(s.avatar_wait_started)

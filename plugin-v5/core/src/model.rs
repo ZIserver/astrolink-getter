@@ -53,7 +53,10 @@ pub fn detect_model(name: &str) -> Model {
         .filter(|c| !c.is_whitespace() && *c != '-' && *c != '_')
         .collect::<String>()
         .to_lowercase();
-    if compact.contains("redmiwatch") || compact.contains("p65") {
+    if compact.contains("redmiwatch")
+        || compact.contains("p65")
+        || compact.contains("m2523")
+    {
         Model::RedmiWatch6
     } else if compact.contains("9pro") || compact.contains("n67") {
         Model::Band9Pro
@@ -71,6 +74,18 @@ pub fn detect_model(name: &str) -> Model {
         Model::Band9
     } else {
         Model::Unknown
+    }
+}
+
+/// Firmware-only fallback for devices whose DeviceInfo model string is a
+/// hardware SKU (for example `M2523W1` on REDMI Watch 6) rather than a
+/// human-readable model name. Only versions with a known model mapping belong
+/// here; a version string alone must never upgrade an unrelated device.
+pub fn detect_firmware_model(firmware: &str) -> Model {
+    let firmware = firmware.trim().trim_start_matches('v');
+    match firmware {
+        "3.100.031" | "3.100.043" => Model::RedmiWatch6,
+        _ => Model::Unknown,
     }
 }
 
@@ -267,6 +282,8 @@ mod tests {
         assert_eq!(detect_model("Xiaomi Smart Band 11"), Model::Band11);
         assert_eq!(detect_model("REDMI Watch 6"), Model::RedmiWatch6);
         assert_eq!(detect_model("Redmi Watch6"), Model::RedmiWatch6);
+        assert_eq!(detect_model("M2523W1"), Model::RedmiWatch6);
+        assert_eq!(detect_model("M2523W2"), Model::RedmiWatch6);
         assert_eq!(detect_model("n66"), Model::Band9);
         assert_eq!(detect_model("p65"), Model::RedmiWatch6);
         assert_eq!(detect_model("something else"), Model::Unknown);
@@ -278,6 +295,10 @@ mod tests {
         assert_eq!(refine_model(Model::Band9, "n66"), Model::Band9);
         assert_eq!(refine_model(Model::Band9, "unknown raw model"), Model::Band9);
         assert_eq!(refine_model(Model::Unknown, "p65"), Model::RedmiWatch6);
+        assert_eq!(detect_firmware_model("3.100.031"), Model::RedmiWatch6);
+        assert_eq!(detect_firmware_model("v3.100.031"), Model::RedmiWatch6);
+        assert_eq!(detect_firmware_model("3.100.043"), Model::RedmiWatch6);
+        assert_eq!(detect_firmware_model("3.100.099"), Model::Unknown);
     }
 
     #[test]

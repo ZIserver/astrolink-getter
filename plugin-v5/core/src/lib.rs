@@ -23,4 +23,7 @@ pub use avatar::{
     AVATAR_CHUNK_BYTES, AVATAR_SIZE, avatar_messages, parse_avatar_control,
     prepare_avatar_jpeg,
 };
-pub use model::{FaceVariant, Index, Item, Model, detect_model, parse_index, refine_model};
+pub use model::{
+    FaceVariant, Index, Item, Model, detect_firmware_model, detect_model, parse_index,
+    refine_model,
+};
