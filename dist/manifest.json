@@ -2,7 +2,7 @@
   "id": "ziserver.astrolink-getter.v5",
   "name": "环聊同步器",
   "icon": "icon.png",
-  "version": "0.2.2",
+  "version": "0.2.4",
   "description": "匹配手环与固件，直接安装 AstroLink .canopus 模块，并上传手环头像。",
   "author": "zixuan",
   "website": "https://github.com/ZIserver/astrolink-getter",
