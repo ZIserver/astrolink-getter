@@ -21,6 +21,8 @@ AstroBox 插件 **环聊同步器** 的自建数据源。
   `downloads/Canopus-Installer-xiaomi-band-9-3.1.35.face`，365,004 B，安装时 watchface id 写为 `canopus_manager`。
 - AstroLink（环上交流魔改）：按机型分 6 个 `.canopus` 包：
 
+> 0.1.38：修复了部分 9 Pro / 10 Pro 上「附近的人」一直为空、请求已发出却收不到的问题：移除广播对手机链路占用和上传临时文件检测的依赖，现在只要在「添加好友」页或处于按需流量窗口就会尝试广播；手机蓝牙断开后仍被误报为连接、或旧 `.upload` 残留时不再永久压制广播。未在真机回归。
+>
 > 0.1.37：修复 0.1.33 引入的聊天页重启风险：广播自动停止后的重新开启现在只对「添加好友」的 discovery 广播生效，不再在普通聊天页有活跃连接时每个 tick 重复启动广播；适用于反馈中的 4.100.179 / 3.1.33。未真机验证。
 >
 > 0.1.36：启用了 REDMI Watch 6（3.100.043）的 AstroLink 支持并开始分发。P65 的目标生命周期、扫描和广播已通过模拟器探针；双向 CoC／中继还没有真机确认，属于待真机验证的适配版。
@@ -55,12 +57,12 @@ AstroBox 插件 **环聊同步器** 的自建数据源。
 
 | 机型 | 文件 | 大小 | targets |
 |---|---|---:|---|
-| 小米手环 9 / NFC | `downloads/xiaomi-band-9/astrolink-0.1.37.canopus` | 296,960 B | 3.1.32, 3.1.35 |
-| 小米手环 9 Pro | `downloads/xiaomi-band-9-pro/astrolink-0.1.37.canopus` | 149,504 B | 3.1.190 |
-| 小米手环 10 | `downloads/xiaomi-band-10/astrolink-0.1.37.canopus` | 280,576 B | 3.1.28, 3.1.33 |
-| 小米手环 10 Pro | `downloads/xiaomi-band-10-pro/astrolink-0.1.37.canopus` | 564,224 B | 3.101.036, 3.101.043, 4.103.053*, 4.103.060* |
-| 小米手环 11 | `downloads/xiaomi-band-11/astrolink-0.1.37.canopus` | 695,808 B | 4.100.139, 4.100.155, 4.100.179, 4.100.211, 4.100.230 |
-| REDMI Watch 6 | `downloads/redmi-watch-6/astrolink-0.1.37.canopus` | 141,824 B | 3.100.043（待真机验证） |
+| 小米手环 9 / NFC | `downloads/xiaomi-band-9/astrolink-0.1.38.canopus` | 291,840 B | 3.1.32, 3.1.35 |
+| 小米手环 9 Pro | `downloads/xiaomi-band-9-pro/astrolink-0.1.38.canopus` | 146,944 B | 3.1.190 |
+| 小米手环 10 | `downloads/xiaomi-band-10/astrolink-0.1.38.canopus` | 274,432 B | 3.1.28, 3.1.33 |
+| 小米手环 10 Pro | `downloads/xiaomi-band-10-pro/astrolink-0.1.38.canopus` | 551,936 B | 3.101.036, 3.101.043, 4.103.053*, 4.103.060* |
+| 小米手环 11 | `downloads/xiaomi-band-11/astrolink-0.1.38.canopus` | 680,448 B | 4.100.139, 4.100.155, 4.100.179, 4.100.211, 4.100.230 |
+| REDMI Watch 6 | `downloads/redmi-watch-6/astrolink-0.1.38.canopus` | 139,264 B | 3.100.043（待真机验证） |
 
 `*` 4.103.053 / 4.103.060 已按 OS4 新 AppManagerImpl 架构重写 QJS framework hook（48 callable + 7 global 静态恢复，构建级验证）；未真机验证。4.100.211 已换用上游 leset0ng/astrolink 的 ABI；4.100.230 为静态恢复 + 构建级验证，未真机验证。
 
