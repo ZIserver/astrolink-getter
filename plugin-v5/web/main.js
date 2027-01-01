@@ -45,6 +45,7 @@ const els = {
   officialCard: $("officialCard"),
   officialOpen: $("officialOpen"),
   directHint: $("directHint"),
+  watchfaceSummary: $("watchfaceSummary"),
   sourceMeta: $("sourceMeta"),
   optionTemplate: $("optionTemplate"),
 };
@@ -118,6 +119,8 @@ function formatUpdatedAt(value) {
 
 function renderOptions(s) {
   const fragment = document.createDocumentFragment();
+  const watchfaceKnown = s.watchfaceLoaded === true;
+  const managerInstalled = s.managerInstalled === true;
   for (const item of s.items) {
     const card = els.optionTemplate.content.firstElementChild.cloneNode(true);
     card.dataset.id = item.id;
@@ -136,6 +139,7 @@ function renderOptions(s) {
     else if (item.isManager) kindLabel = "激活表盘";
     else if (item.kind === "watchface") kindLabel = "安装表盘";
     else kindLabel = "其他资源";
+    if (item.installed) kindLabel += item.current ? " · 当前" : " · 已安装";
     kind.textContent = kindLabel;
     kind.dataset.direct = String(item.kind === "canopus");
 
@@ -168,6 +172,15 @@ function renderOptions(s) {
       label = "未连接";
       disabled = true;
     }
+    if (!disabled && watchfaceKnown && isCanopus && !managerInstalled) {
+      label = s.device.modelKey === "xiaomi-band-9" ? "先装管理器" : "去装管理器";
+      title = "尚未安装 Canopus 管理器，点击后先处理管理器";
+    } else if (!disabled && item.installed) {
+      label = "重新安装";
+      title = item.isManager
+        ? "重新安装 Canopus 管理器表盘"
+        : "AstroLink 已确认安装，点击可重新安装";
+    }
 
     button.textContent = label;
     button.disabled = disabled;
@@ -199,6 +212,29 @@ function renderOptions(s) {
       els.emptyStateText.textContent = "请确认机型与固件版本后重试。";
     }
   }
+}
+
+function renderWatchfaces(s) {
+  if (!s.watchfaceLoaded) {
+    if (s.watchfaceError) {
+      els.watchfaceSummary.textContent = `读取表盘列表失败：${s.watchfaceError}`;
+      els.watchfaceSummary.hidden = false;
+    } else {
+      els.watchfaceSummary.hidden = true;
+    }
+    return;
+  }
+  const faces = Array.isArray(s.watchfaces) ? s.watchfaces : [];
+  if (faces.length === 0) {
+    els.watchfaceSummary.textContent = "表盘列表：未读取到表盘";
+  } else {
+    els.watchfaceSummary.textContent =
+      `表盘列表（${faces.length}）：` +
+      faces
+        .map((face) => `${face.name || face.id}${face.isCurrent ? "（当前）" : ""}`)
+        .join("、");
+  }
+  els.watchfaceSummary.hidden = false;
 }
 
 function renderDevice(s) {
@@ -303,6 +339,7 @@ function render() {
   }
 
   renderDevice(s);
+  renderWatchfaces(s);
   renderAvatar(s);
   renderProgress(s);
 

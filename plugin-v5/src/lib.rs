@@ -36,7 +36,7 @@ const ROOTS: [&str; 5] = [
 const OFFICIAL_MANAGER_URL: &str =
     "https://abox.run/open?source=resv2&id=canopus_manager&provider=OfficialV2";
 const MANAGER_ID: &str = "canopus_manager";
-const UA: &str = "AstroLink-Companion-v5/0.2.2";
+const UA: &str = "AstroLink-Companion-v5/0.2.3";
 const PROGRESS_EVENT: &str = "astrolink.getter.progress";
 const STATE_EVENT: &str = "state.changed";
 const RINGCHAT_PACKAGE: &str = "top.zhsdev.ringchat";
@@ -86,6 +86,13 @@ struct State {
     /// device/probe/index flow once more when the current pass finishes.
     refresh_again: bool,
     probing: bool,
+    /// Last `watchface.get_watchface_list` result for the connected device.
+    watchfaces: Vec<WatchfaceSummary>,
+    watchfaces_loaded: bool,
+    watchface_error: String,
+    /// Canopus modules whose AstroBox queue task completed successfully in
+    /// this host session. There is no plugin API to enumerate installed modules.
+    confirmed_modules: Vec<String>,
 
     // Watchface / module installation.
     installing: bool,
@@ -113,6 +120,13 @@ struct State {
     // One-second timer state.
     timer_ticks: u32,
     interval_id: Option<u64>,
+}
+
+#[derive(Clone, Debug)]
+struct WatchfaceSummary {
+    id: String,
+    name: String,
+    is_current: bool,
 }
 
 static STATE: Mutex<Option<State>> = Mutex::new(None);
@@ -251,6 +265,8 @@ fn snapshot_value(s: &State) -> Value {
     };
     let mut items = Vec::new();
     let mut compatible_count = 0usize;
+    let manager_installed =
+        s.watchfaces_loaded && s.watchfaces.iter().any(|face| face.id == MANAGER_ID);
     if connected && s.model != Model::Unknown {
         for item in &s.items {
             if !item.matches(s.model) {
@@ -260,6 +276,13 @@ fn snapshot_value(s: &State) -> Value {
             if compat == "ok" {
                 compatible_count += 1;
             }
+            let installed = if item.is_manager() {
+                manager_installed
+            } else if item.kind == "canopus" {
+                s.confirmed_modules.iter().any(|id| id == &item.id)
+            } else {
+                false
+            };
             items.push(json!({
                 "id": item.id,
                 "name": item.name,
@@ -271,6 +294,10 @@ fn snapshot_value(s: &State) -> Value {
                 "targets": item.targets,
                 "compat": compat,
                 "isManager": item.is_manager(),
+                "installed": installed,
+                "current": item.is_manager() && s.watchfaces.iter().any(|face| {
+                    face.id == MANAGER_ID && face.is_current
+                }),
                 "busy": s.installing && s.busy_id.as_deref() == Some(item.id.as_str()),
             }));
         }
@@ -295,6 +322,15 @@ fn snapshot_value(s: &State) -> Value {
         },
         "items": items,
         "compatibleCount": compatible_count,
+        "watchfaceLoaded": s.watchfaces_loaded,
+        "watchfaceError": s.watchface_error,
+        "managerInstalled": manager_installed,
+        "watchfaces": s.watchfaces.iter().map(|face| json!({
+            "id": face.id,
+            "name": face.name,
+            "isCurrent": face.is_current,
+        })).collect::<Vec<_>>(),
+        "confirmedModules": s.confirmed_modules,
         "official": official,
         "officialManagerUrl": OFFICIAL_MANAGER_URL,
         "message": s.message,
@@ -396,8 +432,54 @@ async fn refresh_flow(manual: bool) {
     if !refresh_device().await {
         return;
     }
+    let addr = with_state(|s| s.device_addr.clone());
+    if !addr.is_empty() {
+        refresh_watchfaces(addr).await;
+    }
     start_probe(manual);
     refresh_index().await;
+}
+
+/// Query the actual watchface inventory. v5 exposes this host API; there is no
+/// corresponding API for installed Canopus modules (queue only reports tasks
+/// submitted by this plugin).
+async fn refresh_watchfaces(addr: String) {
+    match watchface::get_watchface_list(addr.clone()).await {
+        Ok(list) => {
+            let faces: Vec<WatchfaceSummary> = list
+                .iter()
+                .map(|face| WatchfaceSummary {
+                    id: face.id.clone(),
+                    name: face.name.clone(),
+                    is_current: face.is_current,
+                })
+                .collect();
+            let changed = with_state(|s| {
+                if s.device_addr != addr {
+                    return false;
+                }
+                s.watchfaces = faces;
+                s.watchfaces_loaded = true;
+                s.watchface_error.clear();
+                true
+            });
+            if changed {
+                push_state();
+            }
+        }
+        Err(error) => {
+            let changed = with_state(|s| {
+                if s.device_addr != addr || s.watchface_error == error {
+                    return false;
+                }
+                s.watchface_error = error;
+                true
+            });
+            if changed {
+                push_state();
+            }
+        }
+    }
 }
 
 async fn refresh_device() -> bool {
@@ -417,6 +499,10 @@ async fn refresh_device() -> bool {
             s.firmware.clear();
             s.model = detected;
             s.probing = false;
+            s.watchfaces.clear();
+            s.watchfaces_loaded = false;
+            s.watchface_error.clear();
+            s.confirmed_modules.clear();
         } else if s.model == Model::Unknown {
             s.model = detected;
         }
@@ -852,6 +938,7 @@ async fn after_manager_install(addr: String, face_id: String) {
         set_message(s, final_message, severity);
     });
     push_state();
+    refresh_watchfaces(addr).await;
 }
 
 // ---------------------------------------------------------------------------
@@ -935,6 +1022,11 @@ fn handle_queue_update(update: QueueUpdate) {
                 s.progress = Some(1.0);
                 s.progress_label = "安装完成".to_string();
                 s.installing = false;
+                if let Some(id) = s.busy_id.take() {
+                    if !s.confirmed_modules.iter().any(|known| known == &id) {
+                        s.confirmed_modules.push(id);
+                    }
+                }
                 s.busy_id = None;
                 s.queue_task_id = None;
                 set_message(

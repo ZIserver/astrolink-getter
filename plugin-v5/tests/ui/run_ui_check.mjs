@@ -7,7 +7,7 @@ import { chromium } from "playwright-core";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const project = path.resolve(here, "../..");
-const abp = process.argv[2] || path.join(project, "dist", "astrolink-getter-v5-0.2.2.abp");
+const abp = process.argv[2] || path.join(project, "dist", "astrolink-getter-v5-0.2.3.abp");
 const chrome =
   process.env.CHROME_PATH ||
   [
@@ -55,6 +55,8 @@ const items = band9.map((item) => ({
       ? "ok"
       : "mismatch",
   isManager: item.id === "canopus_manager",
+  installed: item.id === "canopus_manager",
+  current: item.id === "canopus_manager",
   busy: false,
 }));
 
@@ -72,6 +74,14 @@ const initialState = {
   },
   items,
   compatibleCount: items.filter((item) => item.compat === "ok").length,
+  watchfaceLoaded: true,
+  watchfaceError: "",
+  managerInstalled: true,
+  watchfaces: [
+    { id: "canopus_manager", name: "Canopus 管理器", isCurrent: true },
+    { id: "stock_face", name: "默认表盘", isCurrent: false },
+  ],
+  confirmedModules: [],
   official: false,
   officialManagerUrl: fixture.officialManagerUrl || "",
   message: "",
@@ -202,9 +212,10 @@ check("options count rendered", (await text("#optionsCount")).includes("2 项"),
 const installButtons = await frame().locator('[data-action="install"]').allTextContents();
 check(
   "install buttons distinguish direct canopus from manager watchface",
-  JSON.stringify(installButtons) === JSON.stringify(["安装表盘", "直接安装"]),
+  JSON.stringify(installButtons) === JSON.stringify(["重新安装", "直接安装"]),
   JSON.stringify(installButtons),
 );
+check("watchface list is shown from actual host data", (await text("#watchfaceSummary")).includes("表盘列表（2）"), await text("#watchfaceSummary"));
 check("direct install hint visible", await frame().locator("#directHint").isVisible());
 const nav = await page.evaluate(() => window.__lastNavigation || null);
 check("v5 navigation title sent to host", nav && nav.title === "环聊同步器", JSON.stringify(nav));
@@ -240,7 +251,7 @@ await page.screenshot({ path: path.join(out, "03-direct-installed.png") });
 console.log("saved 03-direct-installed.png");
 
 // Manager watchface path still works.
-await frame().locator('[data-action="install"]').filter({ hasText: "安装表盘" }).click();
+await frame().locator('[data-action="install"]').filter({ hasText: "重新安装" }).click();
 await waitText("#noticeText", "已切换到 Canopus 安装表盘", 6000);
 check("manager watchface path still succeeds", (await text("#noticeText")).includes("Run"));
 check("progress reached 100% after manager path", (await text("#progressPct")) === "100%", await text("#progressPct"));
