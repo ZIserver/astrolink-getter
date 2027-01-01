@@ -40,7 +40,7 @@ astrolink-getter/
 ## 当前资源（`index.json` schema 2）
 
 - **`canopus_manager`**：仅 `xiaomi-band-9`（手环 9 / NFC），版本 `0.3.15` / `315`，文件 `downloads/Canopus-Installer-xiaomi-band-9-3.1.35.face`（365,004 B），安装时 `watchface_id` 写为 `canopus_manager`。
-- **AstroLink（环上交流魔改）`0.1.39`**：按机型分 6 个 `.canopus` 包：
+- **AstroLink（环聊魔改）`0.1.39`**：按机型分 6 个 `.canopus` 包：
 
 | 机型 | 文件 | 大小 | 适配固件（targets） |
 | --- | --- | ---: | --- |
@@ -73,7 +73,7 @@ astrolink-getter/
 - **0.2.3**（2027-01-01）：接入 `watchface.get_watchface_list` 展示表盘列表与安装状态。
 - **0.2.1–0.2.2**（2026-12-31）：基于 API Level 5 重写为 Rust component + Web SDK 页面，支持 `.canopus` 队列直装。
 
-### AstroLink（环上交流魔改）
+### AstroLink（环聊魔改）
 
 - **0.1.39**：新增 REDMI Watch 6 固件 `3.100.031` 支持，与 `3.100.043` 共用 `redmi-watch-6` 包；其余机型同步版本号。
 - **0.1.38**：移除广播对手机链路占用和上传临时文件检测的依赖，修复部分 9 Pro / 10 Pro「附近的人」为空。
