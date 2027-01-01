@@ -21,6 +21,8 @@ AstroBox 插件 **环聊同步器** 的自建数据源。
   `downloads/Canopus-Installer-xiaomi-band-9-3.1.35.face`，365,004 B，安装时 watchface id 写为 `canopus_manager`。
 - AstroLink（环上交流魔改）：按机型分 5 个 `.canopus` 包：
 
+> 0.1.34：继续修连接相关顽固问题：只有对方在广播时较高 ID 也能回拨（修复低 ID 发送方断链后永远连不上）；邻居上限 8→16；好友白名单持久化到模块 KV（重启后不再有认证空窗）；relay 已运行时不覆盖保存的 node。
+>
 > 0.1.33：修复附近的人“搜到几秒后消失/单边搜不到”：连接建立后底层自动停止可连接广播时，relay 根据 runtime 真实状态重新开启 discovery 广播；有有效 BLE 连接时刷新邻居存活时间。
 >
 > 0.1.32：0.1.31 的 OS4 AppManagerImpl hook 诊断日志改为同时追加写入设备上的 `/data/log/astrolink/astrolink.log`（并创建目录），`astrolink-os4:` 前缀，方便真机测试拉取。
@@ -47,11 +49,11 @@ AstroBox 插件 **环聊同步器** 的自建数据源。
 
 | 机型 | 文件 | 大小 | targets |
 |---|---|---:|---|
-| 小米手环 9 / NFC | `downloads/xiaomi-band-9/astrolink-0.1.33.canopus` | 294,912 B | 3.1.32, 3.1.35 |
-| 小米手环 9 Pro | `downloads/xiaomi-band-9-pro/astrolink-0.1.33.canopus` | 148,480 B | 3.1.190 |
-| 小米手环 10 | `downloads/xiaomi-band-10/astrolink-0.1.33.canopus` | 277,504 B | 3.1.28, 3.1.33 |
-| 小米手环 10 Pro | `downloads/xiaomi-band-10-pro/astrolink-0.1.33.canopus` | 558,592 B | 3.101.036, 3.101.043, 4.103.053*, 4.103.060* |
-| 小米手环 11 | `downloads/xiaomi-band-11/astrolink-0.1.33.canopus` | 688,128 B | 4.100.139, 4.100.155, 4.100.179, 4.100.211, 4.100.230 |
+| 小米手环 9 / NFC | `downloads/xiaomi-band-9/astrolink-0.1.34.canopus` | 296,960 B | 3.1.32, 3.1.35 |
+| 小米手环 9 Pro | `downloads/xiaomi-band-9-pro/astrolink-0.1.34.canopus` | 149,504 B | 3.1.190 |
+| 小米手环 10 | `downloads/xiaomi-band-10/astrolink-0.1.34.canopus` | 280,576 B | 3.1.28, 3.1.33 |
+| 小米手环 10 Pro | `downloads/xiaomi-band-10-pro/astrolink-0.1.34.canopus` | 564,224 B | 3.101.036, 3.101.043, 4.103.053*, 4.103.060* |
+| 小米手环 11 | `downloads/xiaomi-band-11/astrolink-0.1.34.canopus` | 695,808 B | 4.100.139, 4.100.155, 4.100.179, 4.100.211, 4.100.230 |
 
 `*` 4.103.053 / 4.103.060 已按 OS4 新 AppManagerImpl 架构重写 QJS framework hook（48 callable + 7 global 静态恢复，构建级验证）；未真机验证。4.100.211 已换用上游 leset0ng/astrolink 的 ABI；4.100.230 为静态恢复 + 构建级验证，未真机验证。
 
