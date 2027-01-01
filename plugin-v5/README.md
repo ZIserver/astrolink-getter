@@ -4,7 +4,7 @@
 它沿用 v4 的数据源、设备匹配和头像协议，但把界面换成了 Web SDK 页面，并把 AstroLink 的安装方式改成 **`.canopus` 直接进 AstroBox 安装队列**。
 
 > 旧版源码和成品原样保留在 [`../astrolink-getter/`](../astrolink-getter/README.md)。  
-> 新版显示名沿用「环聊同步器」，不再带 v5 后缀；id 是 `ziserver.astrolink-getter.v5`，目录和包文件名仍带 v5 只用于开发区分。
+> 新版显示名沿用「环聊同步器」，不再带 v5 后缀；目录和包文件名仍带 v5 只用于开发区分。因官方 `AstroBox-NG-Plugin-Repo` 索引暂未保留 `id` 字段，当前清单暂不声明 `id`，以便商店按名称匹配已安装状态。
 > 2026-12-31 已同步 v4 `0.1.24` 的改名、DeviceInfo 探针/刷新/DeviceAction 修复，以及 `0.1.28` 的在线索引数据（当前版本 `0.2.7`）。
 
 **当前证据等级：构建级 + 静态级 + 模拟宿主 UI 级，未在 API Level 5 宿主和真机上验证。** 详见下方「验证记录」。

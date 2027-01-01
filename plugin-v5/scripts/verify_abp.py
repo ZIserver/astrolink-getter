@@ -68,8 +68,8 @@ def main() -> None:
     missing = REQUIRED_PERMISSIONS - set(manifest.get("permissions", []))
     if missing:
         fail(f"manifest misses permissions: {sorted(missing)}")
-    if not manifest.get("id"):
-        fail("manifest has no stable id")
+    # Note: id is intentionally omitted while AstroBox-NG-Plugin-Repo's
+    # generate-index.mjs drops manifest.id and the client matches id strictly.
     if not manifest.get("name"):
         fail("manifest has no name")
 
