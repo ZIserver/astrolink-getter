@@ -40,16 +40,16 @@ astrolink-getter/
 ## 当前资源（`index.json` schema 2）
 
 - **`canopus_manager`**：仅 `xiaomi-band-9`（手环 9 / NFC），版本 `0.3.15` / `315`，文件 `downloads/Canopus-Installer-xiaomi-band-9-3.1.35.face`（365,004 B），安装时 `watchface_id` 写为 `canopus_manager`。
-- **AstroLink（环聊魔改）`0.1.41`**：按机型分 6 个 `.canopus` 包：
+- **AstroLink（环聊魔改）`0.1.42`**：按机型分 6 个 `.canopus` 包：
 
 | 机型 | 文件 | 大小 | 适配固件（targets） |
 | --- | --- | ---: | --- |
-| 小米手环 9 / NFC | `downloads/xiaomi-band-9/astrolink-0.1.41.canopus` | 293,888 B | `3.1.32`, `3.1.35` |
-| 小米手环 9 Pro | `downloads/xiaomi-band-9-pro/astrolink-0.1.41.canopus` | 147,968 B | `3.1.190` |
-| 小米手环 10 | `downloads/xiaomi-band-10/astrolink-0.1.41.canopus` | 276,480 B | `3.1.28`, `3.1.33` |
-| 小米手环 10 Pro | `downloads/xiaomi-band-10-pro/astrolink-0.1.41.canopus` | 557,568 B | `3.101.036`, `3.101.043`, `4.103.053*`, `4.103.060*` |
-| 小米手环 11 | `downloads/xiaomi-band-11/astrolink-0.1.41.canopus` | 685,568 B | `4.100.139`, `4.100.155`, `4.100.179`, `4.100.211`, `4.100.230` |
-| REDMI Watch 6 | `downloads/redmi-watch-6/astrolink-0.1.41.canopus` | 277,504 B | `3.100.031`, `3.100.043`（待真机验证） |
+| 小米手环 9 / NFC | `downloads/xiaomi-band-9/astrolink-0.1.42.canopus` | 293,888 B | `3.1.32`, `3.1.35` |
+| 小米手环 9 Pro | `downloads/xiaomi-band-9-pro/astrolink-0.1.42.canopus` | 147,968 B | `3.1.190` |
+| 小米手环 10 | `downloads/xiaomi-band-10/astrolink-0.1.42.canopus` | 276,480 B | `3.1.28`, `3.1.33` |
+| 小米手环 10 Pro | `downloads/xiaomi-band-10-pro/astrolink-0.1.42.canopus` | 557,568 B | `3.101.036`, `3.101.043`, `4.103.053*`, `4.103.060*` |
+| 小米手环 11 | `downloads/xiaomi-band-11/astrolink-0.1.42.canopus` | 685,568 B | `4.100.139`, `4.100.155`, `4.100.179`, `4.100.211`, `4.100.230` |
+| REDMI Watch 6 | `downloads/redmi-watch-6/astrolink-0.1.42.canopus` | 277,504 B | `3.100.031`, `3.100.043`（待真机验证） |
 
 > `*` `4.103.053` / `4.103.060` 已改为 hook `feature_register_all` 全局函数表指针（`0x200d6fa0` / `0x200d7020`），在 JS 线程 `Application::init` 与 `Application::run` 之间同步注册（构建级验证），待真机验证；`4.100.211` 采用上游 `leset0ng/astrolink` 的 ABI，`4.100.230` 为静态恢复 + 构建级验证，待真机验证。
 
@@ -76,6 +76,7 @@ astrolink-getter/
 
 ### AstroLink（环聊魔改）
 
+- **0.1.42**：修复 REDMI Watch 6 固件 `3.100.031` 的 `LEGACY_EXTENSION_LIST` 偏移错误（`0x3c3cf298` → `0x3c3cf290`，原地址偏了 `+8` 字节，导致扩展链表挂错/`-1105`，快应用识别不到 `__canopusAstrolinkNative`）；其余机型同步版本号。
 - **0.1.41**：修复小米手环 10 Pro OS4 `4.103.053` / `4.103.060` 快应用识别不到 `canopus.astrolink` 的问题：原 `AppManagerImpl::launchApp` 返回 `App` 包装对象而非 `Application*`，且返回时 `Application::run()` 已执行完；改为 hook `feature_register_all` 全局函数表指针（`0x200d6fa0` / `0x200d7020`），复制原 27 项表并追加注册回调，在 JS 线程 `Application::init()` 与 `Application::run()` 之间同步注册（待真机验证）。其余机型同步版本号。
 - **0.1.40**：全设备改为双档位 BLE 扫描（后台常态低功耗被动扫描 + 去重；「添加好友」`discovery` 页切回高占空比扫描，经 `Stop -> Idle -> Start` 过渡并带 4s 重试退避），大幅降低后台扫描功耗（手环 9/9 Pro 后台改为 `1000ms/50ms` 5% 被动扫描）。
 - **0.1.39**：新增 REDMI Watch 6 固件 `3.100.031` 支持，与 `3.100.043` 共用 `redmi-watch-6` 包；其余机型同步版本号。
